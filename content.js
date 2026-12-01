@@ -520,7 +520,7 @@
     .dot.warn { background: #eab308; box-shadow: 0 0 8px #eab308; }
 
     .panel {
-      width: 382px; max-height: 86vh; overflow-y: auto;
+      width: min(382px, calc(100vw - 32px)); max-height: 86vh; overflow-y: auto;
       background: #141720; color: #e5e9f2;
       border: 1px solid #2b3347; border-radius: 14px;
       box-shadow: 0 16px 40px rgba(0,0,0,0.45);
@@ -576,7 +576,7 @@
       width: 100%; padding: 8px 12px; font-size: 12px; font-weight: 700;
     }
     .panel.landscape {
-      width: min(860px, 94vw);
+      width: min(860px, calc(100vw - 32px));
       max-height: 88vh;
     }
     .panel.landscape .body {
@@ -4618,6 +4618,8 @@
     return (rank[a] || 0) >= (rank[b] || 0) ? a : b;
   }
 
+  let cachedSingleRoiEl = null;
+
   function evaluateNow() {
     if (!config.enabled) return;
 
@@ -4637,6 +4639,7 @@
     if (healthState.lastPageKey && healthState.lastPageKey !== curPageKey) {
       healthState.lastPageKey = curPageKey;
       healthState.lastAutoBindAt = 0;
+      cachedSingleRoiEl = null;
       healthState.trendSamples = [];
       healthState.lastSummarySnapshot = null;
       healthState.lastOverallRoi = null;
@@ -4662,37 +4665,57 @@
 
     if (wantSingle) {
       let binding = getActivePageBinding();
-      let el = binding.selector ? document.querySelector(binding.selector) : null;
+      let el = null;
+      if (binding.selector) {
+        try {
+          el = document.querySelector(binding.selector);
+        } catch {
+          el = null;
+        }
+      }
       // 防止千川乘方切换「商品视图 / 计划视图 / 直播」导致同位置卡片变成「整体消耗」等其他指标：校验所在指标卡标题
-      if (el && binding.label && /ROI/i.test(binding.label)) {
-        const hostCard = el.closest?.(".aurora-qc-statistic, .oc-promotion-metric-card, .oc-statistic");
-        if (hostCard) {
-          const cardTitleEl = hostCard.querySelector(
-            "[data-testid='metric-card-title-region'], .aurora-qc-statistic-title, .oc-statistic-title, [class*='title']"
-          );
-          const cardTitle = normalizeText(cardTitleEl?.getAttribute?.("title") || cardTitleEl?.innerText || cardTitleEl?.textContent);
-          if (cardTitle && !/ROI/i.test(cardTitle)) {
-            el = null;
-            healthState.lastAutoBindAt = 0; // 立刻重探正确卡片
+      const isValidRoiHost = (node) => {
+        if (!node || !node.isConnected) return false;
+        if (binding.label && /ROI/i.test(binding.label)) {
+          const hostCard = node.closest?.(".aurora-qc-statistic, .oc-promotion-metric-card, .oc-statistic");
+          if (hostCard) {
+            const cardTitleEl = hostCard.querySelector(
+              "[data-testid='metric-card-title-region'], .aurora-qc-statistic-title, .oc-statistic-title, [class*='title']"
+            );
+            const cardTitle = normalizeText(cardTitleEl?.getAttribute?.("title") || cardTitleEl?.innerText || cardTitleEl?.textContent);
+            if (cardTitle && !/ROI/i.test(cardTitle)) return false;
           }
         }
+        return true;
+      };
+      if (el && !isValidRoiHost(el)) {
+        el = null;
+        healthState.lastAutoBindAt = 0; // 立刻重探正确卡片
+      }
+      if (!el && cachedSingleRoiEl && isValidRoiHost(cachedSingleRoiEl)) {
+        el = cachedSingleRoiEl;
       }
       let val = el ? parseMetricNumber(readElementMetricText(el)) : null;
 
-      // 当前页未绑定、切页后失效、异步加载中或误绑到值为 0 的节点时，每 3 秒自动重探真正的整体 ROI 指标卡
+      // 当前页未绑定、动态选择器失效、异步加载中或误绑到值为 0 的节点时，立即重探（仅重探失败时节流 3 秒，消除 3 秒一次闪烁）
       if (!el || val === null || val === 0) {
         const nowTs = Date.now();
         if (nowTs - healthState.lastAutoBindAt >= 3000) {
-          healthState.lastAutoBindAt = nowTs;
           const found = autoFindRoiElement();
           const foundNum = found ? parseMetricNumber(found.value) : null;
           if (found && (val === null || (foundNum !== null && foundNum > 0))) {
+            healthState.lastAutoBindAt = 0;
             setActivePageBinding(found.selector, found.label);
             binding = { selector: found.selector, label: found.label };
             el = found.el;
+            cachedSingleRoiEl = found.el;
             val = foundNum;
+          } else {
+            healthState.lastAutoBindAt = nowTs;
           }
         }
+      } else {
+        cachedSingleRoiEl = el;
       }
 
       if (val !== null && val > 0) {
@@ -6212,23 +6235,51 @@
     syncCollapsedSections();
   }
 
-  function clampHostIntoViewport() {
-    if (!host.style.left || host.style.left === "auto") return;
-    const panelWidth = host.offsetWidth || (config.landscapeMode ? 860 : 382);
-    const curLeft = parseFloat(host.style.left) || 8;
-    const curTop = parseFloat(host.style.top) || 84;
-    const maxLeft = Math.max(8, window.innerWidth - panelWidth - 8);
-    const maxTop = Math.max(8, window.innerHeight - 60);
-    host.style.left = `${Math.min(maxLeft, Math.max(8, curLeft))}px`;
-    host.style.top = `${Math.min(maxTop, Math.max(8, curTop))}px`;
+  function clampHostIntoViewport(preferRightEdge = null) {
+    const vw = document.documentElement.clientWidth || window.innerWidth || 1280;
+    const vh = window.innerHeight || 800;
+    const panelEl = $("panel");
+    if (panelEl) {
+      panelEl.style.maxWidth = `${Math.max(240, vw - 16)}px`;
+    }
+    const rect = host.getBoundingClientRect();
+    const boxW = Math.min(
+      rect.width || host.offsetWidth || (isExpanded ? (config.landscapeMode ? 860 : 382) : 220),
+      Math.max(160, vw - 16)
+    );
+    const boxH = rect.height || host.offsetHeight || 44;
+
+    if (!host.style.left || host.style.left === "auto") {
+      host.style.right = vw < 470 || boxW + 28 > vw ? "8px" : "20px";
+      const curTop = parseFloat(host.style.top);
+      if (Number.isFinite(curTop)) {
+        const maxTop = Math.max(8, vh - Math.min(boxH, 60) - 8);
+        host.style.top = `${Math.round(Math.min(maxTop, Math.max(8, curTop)))}px`;
+      }
+      return;
+    }
+
+    let targetLeft = parseFloat(host.style.left);
+    if (!Number.isFinite(targetLeft)) targetLeft = rect.left || 8;
+    if (typeof preferRightEdge === "number" && Number.isFinite(preferRightEdge)) {
+      targetLeft = preferRightEdge - boxW;
+    }
+    const curTop = Number.isFinite(parseFloat(host.style.top)) ? parseFloat(host.style.top) : (rect.top || 84);
+    const maxLeft = Math.max(8, vw - boxW - 8);
+    const maxTop = Math.max(8, vh - Math.min(boxH, 60) - 8);
+    host.style.right = "auto";
+    host.style.bottom = "auto";
+    host.style.left = `${Math.round(Math.min(maxLeft, Math.max(8, targetLeft)))}px`;
+    host.style.top = `${Math.round(Math.min(maxTop, Math.max(8, curTop)))}px`;
   }
 
   function syncLandscapeMode() {
     const landscape = Boolean(config.landscapeMode);
     $("panel").classList.toggle("landscape", landscape);
     $("landscapeModeBtn").textContent = landscape ? "竖屏" : "横屏";
-    // 切换宽度后自动确保面板不出屏幕右边界
-    requestAnimationFrame(clampHostIntoViewport);
+    // 切换宽度后自动确保面板不出屏幕左右边界
+    clampHostIntoViewport();
+    requestAnimationFrame(() => clampHostIntoViewport());
   }
 
   let pillWasDragged = false;
@@ -6278,7 +6329,8 @@
       const rect = host.getBoundingClientRect();
       const boxW = rect.width || host.offsetWidth || 180;
       const boxH = rect.height || host.offsetHeight || 44;
-      const maxLeft = Math.max(8, window.innerWidth - boxW - 8);
+      const vw = document.documentElement.clientWidth || window.innerWidth || 1280;
+      const maxLeft = Math.max(8, vw - boxW - 8);
       const maxTop = Math.max(8, window.innerHeight - Math.min(boxH, 60) - 8);
       const nextLeft = Math.min(maxLeft, Math.max(8, origLeft + dx));
       const nextTop = Math.min(maxTop, Math.max(8, origTop + dy));
@@ -6323,9 +6375,15 @@
   }
 
   function setPanelOpen(open) {
+    const prevRect = host.getBoundingClientRect();
+    const prevRightEdge = prevRect && prevRect.width > 0 ? prevRect.right : null;
     isExpanded = open;
     $("panel").classList.toggle("open", open);
     $("pillBtn").style.display = open ? "none" : "flex";
+    // 收起时让悬浮球贴合原面板右上角（即「收起」按钮附近），展开时自动拉回视口内防左右截断
+    const anchorRight = !open && host.style.left && host.style.left !== "auto" ? prevRightEdge : null;
+    clampHostIntoViewport(anchorRight);
+    requestAnimationFrame(() => clampHostIntoViewport(anchorRight));
   }
 
   function switchMode(mode, persist = true) {
@@ -6673,7 +6731,7 @@
 
   function bindEvents() {
     enablePanelDragging();
-    window.addEventListener("resize", clampHostIntoViewport);
+    window.addEventListener("resize", () => clampHostIntoViewport());
     $("pillBtn").addEventListener("click", () => {
       if (pillWasDragged) return;
       setPanelOpen(true);
