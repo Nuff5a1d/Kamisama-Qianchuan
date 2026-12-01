@@ -1032,7 +1032,7 @@
         <div class="title">
           <span class="dot" id="headerDot"></span>
           <span>Kamisama - 全链路千川</span>
-          <span class="version-tag">v1.3.4</span>
+          <span class="version-tag">v1.3.5</span>
           <span class="brand-scene-badge" id="brandSceneBadge" style="display:none;">品牌投放</span>
         </div>
         <div class="header-actions">

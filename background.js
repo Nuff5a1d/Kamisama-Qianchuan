@@ -58,7 +58,7 @@ function compareSemver(a, b) {
 }
 
 async function handleCheckExtensionUpdate() {
-  const currentVersion = chrome.runtime.getManifest()?.version || "1.3.3";
+  const currentVersion = chrome.runtime.getManifest()?.version || "1.3.5";
   const pageUrl = "https://www.kamisama.si";
   const ts = Date.now();
   let latestVersion = "";
