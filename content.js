@@ -23,24 +23,33 @@
     siliconflow: { endpoint: "https://api.siliconflow.cn/v1/chat/completions", model: "Qwen/Qwen2.5-7B-Instruct" },
     custom: { endpoint: "", model: "" },
   };
-  const PREV_DEFAULT_ROI_KEYWORD = "整体支付ROI,直接支付ROI,支付ROI,ROI";
-  const PREV_DEFAULT_NAME_KEYWORDS = ["计划", "计划,商品信息,商品,直播间", "计划,任务名称,商品信息,商品,直播间,任务"];
+  const PREV_DEFAULT_ROI_KEYWORDS = [
+    "整体支付ROI,直接支付ROI,支付ROI,ROI",
+    "综合营销ROI,整体支付ROI,直接支付ROI,支付ROI,ROI",
+    "调控综合营销ROI,综合营销ROI,整体支付ROI,直接支付ROI,支付ROI,ROI",
+  ];
+  const PREV_DEFAULT_NAME_KEYWORDS = [
+    "计划",
+    "计划,商品信息,商品,直播间",
+    "计划,任务名称,商品信息,商品,直播间,任务",
+    "计划,任务名称,抖音号,商品信息,商品,直播间,任务",
+  ];
   const DEFAULT_CONFIG = {
     enabled: false,
     mode: "both", // "both" | "single" | "table"
     selector: "",
     selectorLabel: "",
     pageBindings: {}, // { [origin+pathname]: { selector, label } }
-    roiHeaderKeyword: "调控综合营销ROI,综合营销ROI,整体支付ROI,直接支付ROI,支付ROI,ROI",
+    roiHeaderKeyword: "调控综合营销ROI,综合营销ROI,整体支付ROI,7日总支付ROI,直接支付ROI,支付ROI,ROI",
     costHeaderKeyword: "调控消耗,整体消耗,消耗",
-    nameHeaderKeyword: "计划,任务名称,抖音号,商品信息,商品,直播间,任务",
+    nameHeaderKeyword: "计划名称,预定单名称及ID,预定单名称,计划,任务名称,广告组名称,抖音号,商品信息,商品,直播间,任务",
     minCost: 20,
     onlyDelivering: true,
     onlyRegulating: true,
     highlightAbnormalRows: true,
     markExpiredGuarantee: true,
     abnormalSort: "table", // "table" | "extreme"
-    abnormalFilter: "all", // "all" | "low" | "high" | "cost" | "expired"
+    abnormalFilter: "all", // "all" | "low" | "high" | "cost" | "expired" | "brand"
     compactMode: true,
     landscapeMode: true,
     collapsedSections: {
@@ -54,6 +63,8 @@
     },
     lowerLimit: "1.5",
     upperLimit: "4.0",
+    cpmUpperLimit: "",
+    ctrLowerLimit: "",
     costAlertEnabled: true,
     budgetWarnPercent: "80",
     balanceAlertEnabled: true,
@@ -98,12 +109,13 @@
   };
 
   const ROI_EXCLUDE_RE = /(目标|出价|设置|预期|建议|保本|门槛|最低)/i;
-  const ROI_PREFER_RE = /(调控综合营销|综合营销|整体支付|直接支付|直播间支付|直播间成交|调控净成交|支付roi|成交roi|整体roi|全场roi|当日roi|实时roi)/i;
+  const ROI_PREFER_RE = /(调控综合营销|综合营销|整体支付|7日总支付|直接支付|店铺首单新客直接支付|直播间支付|直播间成交|调控净成交|支付roi|成交roi|整体roi|全场roi|当日roi|实时roi)/i;
   const COST_EXCLUDE_RE = /(成本|预算|出价|门槛|补贴|评分|roi)/i;
-  const NAME_EXCLUDE_RE = /(状态|设置|操作|工具|类型|方式|时段|时间|出价|预算|消耗|roi|订单|金额|成本|补贴|评分|素材)/i;
-  const SUMMARY_ROW_TEXT_RE = /^(合计|总计|汇总|小计|全部合计|当前页合计|筛选合计|总览|共\s*\d+\s*(条计划|条广告|条任务|条记录|条数据|个商品|个计划|个抖音号|个|项|场)\s*$)/;
+  const NAME_EXCLUDE_RE = /(状态|设置|操作|工具|类型|方式|时段|时间|出价|预算|消耗|roi|订单|金额|成本|补贴|评分|素材|诊断|总结|关联计划|预定量|实际总价|集中放量)/i;
+  const SUMMARY_ROW_TEXT_RE = /^(合计|总计|汇总|小计|全部合计|当前页合计|筛选合计|总览|共\s*\d+\s*(条计划|条广告|条任务|条预定单|条记录|条数据|个商品|个计划|个抖音号|个|项|场)\s*$)/;
   const SUMMARY_ROW_CLASS_RE = /(measure-row|placeholder|empty|summary|ovui-t-summary|total-row|tfoot|sticky-summary)/i;
-  const TABLE_HEADER_PEER_RE = /(计划|消耗|roi|订单|成交|状态|操作|金额|成本|预算|商品|直播|创意|广告)/i;
+  const TABLE_HEADER_PEER_RE = /(计划|预定单|消耗|展示|点击|千次展现|roi|订单|成交|状态|操作|金额|成本|预算|商品|直播|创意|广告)/i;
+  const ACTIVE_DELIVERY_STATUS_RE = /(投放中|推广中|执行中|进行中|投放进行中)/;
 
   const LOGIN_EXPIRED_RE = /(登录已失效|登录已过期|登录状态已失效|请重新登录|账号已退出|会话已过期|身份认证已过期|登录超时|账号已在其他地方登录|请先登录)/;
   const PAGE_ERROR_RE = /(系统异常|网络异常|服务异常|请求失败|加载失败|数据加载异常|页面加载失败|暂无权限|无权访问|访问受限|系统繁忙，请稍后|服务开小差|接口异常|页面崩溃|502 Bad Gateway|504 Gateway|500 Internal)/;
@@ -258,6 +270,24 @@
         background: #facc15;
         color: #422006;
       }
+      [data-qc-roi-row="cpm_high"], [data-qc-roi-row="cpm_high"] > td,
+      [data-qc-roi-row="ctr_low"], [data-qc-roi-row="ctr_low"] > td {
+        background-color: rgba(14, 165, 233, 0.13) !important;
+      }
+      [data-qc-roi-row="cpm_high"] > td:first-child,
+      [data-qc-roi-row="cpm_high"]:not(tr),
+      [data-qc-roi-row="ctr_low"] > td:first-child,
+      [data-qc-roi-row="ctr_low"]:not(tr) {
+        box-shadow: inset 4px 0 0 #0ea5e9 !important;
+      }
+      [data-qc-roi-cell="cpm_high"], [data-qc-roi-cell="ctr_low"] {
+        background-color: rgba(14, 165, 233, 0.2) !important;
+        box-shadow: inset 0 0 0 1.5px #0ea5e9 !important;
+      }
+      [data-qc-roi-cell="cpm_high"]::after, [data-qc-roi-cell="ctr_low"]::after {
+        background: #0284c7;
+        color: #ffffff;
+      }
       [data-qc-roi-active="1"], [data-qc-roi-active="1"] > td {
         box-shadow: inset 0 2px 0 #3b82f6, inset 0 -2px 0 #3b82f6 !important;
       }
@@ -324,7 +354,7 @@
     }
     ensurePageHighlightStyle();
 
-    const rowPriority = { low: 5, cost_hit: 4, cost_warn: 3, expired: 2, high: 1 };
+    const rowPriority = { low: 5, cost_hit: 4, cpm_high: 3.5, ctr_low: 3.5, cost_warn: 3, expired: 2, high: 1 };
     const nextRows = new Map();
     const nextRoiCells = new Map();
     const nextCostCells = new Map();
@@ -348,6 +378,16 @@
       } else if (item.direction === "expired") {
         if (item.statusCell && item.statusCell.setAttribute) {
           nextStatusCells.set(item.statusCell, { direction: "expired", badge: "⚠️已过保" });
+        }
+      } else if (item.direction === "cpm_high") {
+        const targetCell = item.cpmCell || item.costCell;
+        if (targetCell && targetCell.setAttribute) {
+          nextRoiCells.set(targetCell, { direction: "cpm_high", badge: `📈CPM偏高(>${item.threshold})` });
+        }
+      } else if (item.direction === "ctr_low") {
+        const targetCell = item.ctrCell || item.costCell;
+        if (targetCell && targetCell.setAttribute) {
+          nextRoiCells.set(targetCell, { direction: "ctr_low", badge: `📉CTR偏低(<${item.threshold}%)` });
         }
       } else if (item.roiCell && item.roiCell.setAttribute) {
         const badge =
@@ -951,6 +991,32 @@
       background: #ef4444;
       box-shadow: 0 0 8px #ef4444;
     }
+    .brand-scene-badge {
+      font-size: 10px; font-weight: 700; padding: 1px 7px; border-radius: 999px;
+      background: rgba(14, 165, 233, 0.18); color: #7dd3fc;
+      border: 1px solid rgba(56, 189, 248, 0.45); white-space: nowrap;
+    }
+    .brand-metrics-bar {
+      display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px;
+      background: linear-gradient(135deg, rgba(14, 165, 233, 0.1), rgba(99, 102, 241, 0.08));
+      border: 1px solid rgba(56, 189, 248, 0.28); border-radius: 9px; padding: 7px 9px;
+    }
+    .brand-metric-cell {
+      display: flex; flex-direction: column; gap: 2px; min-width: 0;
+    }
+    .brand-metric-k { font-size: 10px; color: #93c5fd; white-space: nowrap; }
+    .brand-metric-v { font-size: 13px; font-weight: 700; color: #f8fafc; font-variant-numeric: tabular-nums; }
+    .brand-metric-v.warn { color: #fca5a5; }
+    .mini-pill.brand.active { background: rgba(14, 165, 233, 0.22); border-color: #38bdf8; color: #7dd3fc; }
+    .abnormal-item.cpm_high, .abnormal-item.ctr_low { border-left: 3px solid #0ea5e9; }
+    .tag-pill.cpm_high, .tag-pill.ctr_low { background: rgba(14, 165, 233, 0.2); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.45); }
+    .brand-rules-box {
+      background: rgba(14, 165, 233, 0.07); border: 1px solid rgba(56, 189, 248, 0.24);
+      border-radius: 7px; padding: 6px 8px; display: flex; flex-direction: column; gap: 6px;
+    }
+    .brand-rules-title {
+      font-size: 10.5px; font-weight: 700; color: #7dd3fc; display: flex; align-items: center; justify-content: space-between;
+    }
   `;
   shadow.appendChild(style);
 
@@ -967,6 +1033,7 @@
           <span class="dot" id="headerDot"></span>
           <span>Kamisama - 全链路千川</span>
           <span class="version-tag">v1.3.4</span>
+          <span class="brand-scene-badge" id="brandSceneBadge" style="display:none;">品牌投放</span>
         </div>
         <div class="header-actions">
           <button class="icon-btn" id="checkUpdateBtn" type="button" title="检查官网 kamisama.si 是否有新版本可更新">更新</button>
@@ -1023,6 +1090,26 @@
           </div>
         </div>
 
+        <!-- 品牌投放实时曝光/效率指标条（在品牌竞价 / 品牌合约页面自动显示） -->
+        <div class="brand-metrics-bar dashboard-only" id="brandMetricsBar" style="display:none;">
+          <div class="brand-metric-cell">
+            <span class="brand-metric-k">展示次数</span>
+            <span class="brand-metric-v" id="brandImpVal">--</span>
+          </div>
+          <div class="brand-metric-cell">
+            <span class="brand-metric-k">点击次数</span>
+            <span class="brand-metric-v" id="brandClickVal">--</span>
+          </div>
+          <div class="brand-metric-cell">
+            <span class="brand-metric-k">点击率 CTR</span>
+            <span class="brand-metric-v" id="brandCtrVal">--</span>
+          </div>
+          <div class="brand-metric-cell">
+            <span class="brand-metric-k">千次展现 CPM</span>
+            <span class="brand-metric-v" id="brandCpmVal">--</span>
+          </div>
+        </div>
+
         <!-- 异常计划明细（默认严格按表格从上到下顺序排列，支持上一条/下一条、类型筛选与关键词检索） -->
         <div class="abnormal-box dashboard-only" id="abnormalBox">
           <div class="section-title">
@@ -1039,6 +1126,7 @@
               <span class="mini-pill high" data-filter="high" id="filterHighPill">突破</span>
               <span class="mini-pill cost" data-filter="cost" id="filterCostPill">预算不足</span>
               <span class="mini-pill expired" data-filter="expired" id="filterExpiredPill">过保</span>
+              <span class="mini-pill brand" data-filter="brand" id="filterBrandPill" style="display:none;">品牌效率</span>
             </div>
             <span class="mini-pill" id="sortOrderToggle" title="切换按表格从上到下顺序 / 按极值排序">顺序：表格↑↓</span>
           </div>
@@ -1179,6 +1267,19 @@
               <label class="field" title="整体或单条计划 ROI 高于此值时标橙，提醒关注爆量优质计划可加预算（留空表示不设上限）"><span>ROI上限(突破)<span class="tip-q">?</span></span>
                 <input type="number" step="0.01" id="upperLimit" placeholder="如 4.0">
               </label>
+            </div>
+            <div class="brand-rules-box" id="brandRulesBox">
+              <div class="brand-rules-title">
+                <span>🏷️ 品牌投放专属阈值（品牌竞价 / 品牌合约，留空不启用）</span>
+              </div>
+              <div class="grid-2">
+                <label class="field" title="品牌计划/预定单的「平均千次展现费用(CPM)」高于此值时标蓝并提醒（单位：元，留空不限制）"><span>CPM上限(元)<span class="tip-q">?</span></span>
+                  <input type="number" step="1" min="0" id="cpmUpperLimit" placeholder="如 60（留空不限）">
+                </label>
+                <label class="field" title="品牌计划/预定单的「点击率(CTR)」低于此值时标蓝并提醒换素材（单位：%，留空不限制）"><span>CTR下限(%)<span class="tip-q">?</span></span>
+                  <input type="number" step="0.1" min="0" id="ctrLowerLimit" placeholder="如 1.5（留空不限）">
+                </label>
+              </div>
             </div>
             <div class="grid-3">
               <label class="field" title="跌破下限后，同一计划在多少分钟内不重复推送提醒（刷新页面不会重置）"><span>跌破冷却(分)<span class="tip-q">?</span></span>
@@ -1633,8 +1734,87 @@
     return list.length > 0 ? list : [fallback.toLowerCase()];
   }
 
+  function formatCompactCount(val) {
+    if (val === null || val === undefined || !Number.isFinite(val)) return "--";
+    if (val >= 1e8) return `${(val / 1e8).toFixed(2)}亿`;
+    if (val >= 10000) return `${(val / 10000).toFixed(2)}万`;
+    return Math.round(val).toLocaleString("zh-CN");
+  }
+
+  // 自动识别当前所处千川场景：品牌竞价（人群种草/店铺引流/直播加热）、品牌合约（/doris）、或常规全域/乘方/调控
+  function detectPageScene() {
+    const path = String(location.pathname || "").toLowerCase();
+    const search = String(location.search || "");
+    const params = new URLSearchParams(search);
+    const mg = params.get("mg") || "";
+    const cs = params.get("cs") || "";
+
+    if (path.includes("/brand_bid") || document.body?.innerText?.slice(0, 600).includes("品牌竞价")) {
+      let subScene = "";
+      const activeRadio = document.querySelector(
+        ".ovui-radio-item--checked, .oc-radio-group-button .ovui-radio-item--checked, .oc-radio-group-button [aria-checked='true']"
+      );
+      const radioTxt = normalizeText(activeRadio?.innerText || activeRadio?.textContent);
+      if (/人群种草|店铺引流|直播加热/.test(radioTxt)) {
+        subScene = radioTxt.match(/(人群种草|店铺引流|直播加热)/)[1];
+      } else if (mg === "1" && cs === "7") {
+        subScene = "人群种草";
+      } else if (mg === "1" && cs === "9") {
+        subScene = "店铺引流";
+      } else if (mg === "2" && cs === "8") {
+        subScene = "直播加热";
+      }
+      return {
+        type: "brand_bid",
+        isBrand: true,
+        isContract: false,
+        subScene,
+        label: subScene ? `品牌竞价 · ${subScene}` : "品牌竞价",
+        unitWord: "条品牌计划",
+      };
+    }
+
+    if (
+      path.includes("/doris") ||
+      Boolean(document.querySelector(".doris-Table-Container, .doris-Table-Implement"))
+    ) {
+      let subScene = "";
+      const activeRadio = document.querySelector(
+        ".ovui-radio-item--checked, [role='radio'][aria-checked='true'], .byted-radio-checked"
+      );
+      const radioTxt = normalizeText(activeRadio?.innerText || activeRadio?.textContent);
+      if (radioTxt && radioTxt.length <= 16 && /(概览|信息流|种草|商城|开机位|搜索)/.test(radioTxt)) {
+        subScene = radioTxt.replace(/（不含搜索）/, "");
+      }
+      return {
+        type: "brand_contract",
+        isBrand: true,
+        isContract: true,
+        subScene,
+        label: subScene ? `品牌合约 · ${subScene}` : "品牌合约",
+        unitWord: "条预定单",
+      };
+    }
+
+    return {
+      type: "standard",
+      isBrand: false,
+      isContract: false,
+      subScene: "",
+      label: "",
+      unitWord: "条计划",
+    };
+  }
+
   function getPageBindingKey() {
-    return `${location.origin}${location.pathname}`;
+    const path = String(location.pathname || "");
+    if (path.toLowerCase().includes("/brand_bid")) {
+      const p = new URLSearchParams(location.search);
+      const mg = p.get("mg") || "";
+      const cs = p.get("cs") || "";
+      if (mg || cs) return `${location.origin}${path}?mg=${mg}&cs=${cs}`;
+    }
+    return `${location.origin}${path}`;
   }
 
   function getActivePageBinding() {
@@ -1758,20 +1938,32 @@
 
       if (type === "roi") {
         if (/调控综合营销roi|综合营销roi|整体支付roi/.test(pure)) score += 90;
+        else if (/7日总支付roi/.test(pure)) score += 85;
         else if (/直接支付roi|直播间支付roi|直播间成交roi|调控净成交roi/.test(pure)) score += 75;
         else if (/支付roi|成交roi|全场roi/.test(pure)) score += 55;
         else if (ROI_PREFER_RE.test(pure)) score += 30;
       } else if (type === "cost") {
         if (/调控消耗|整体消耗|总消耗|消耗/.test(pure)) score += 50;
       } else if (type === "name") {
-        if (/^(计划|计划名称|任务名称|调控任务|抖音号|广告计划|推广计划|商品信息|商品|商品名称|直播间|名称)$/.test(pure)) score += 70;
-        else if (/名称|信息|任务/.test(pure)) score += 40;
+        if (/^(计划|计划名称|预定单名称及id|预定单名称|任务名称|调控任务|广告组名称|抖音号|广告计划|推广计划|商品信息|商品|商品名称|直播间|名称)$/.test(pure)) score += 75;
+        else if (/名称|信息|任务|预定单/.test(pure)) score += 40;
       } else if (type === "status") {
-        if (/^(调控状态|计划状态|投放状态|商品状态|状态)$/.test(pure)) score += 80;
+        if (/^(调控状态|计划状态|预定单状态|投放状态|商品状态|状态)$/.test(pure)) score += 80;
+        if (/创意状态/.test(pure)) score -= 40;
       } else if (type === "budget") {
-        if (/^(调控预算|每日预算|日预算|计划预算|预算)$/.test(pure)) score += 80;
+        if (/^(调控预算|每日预算|日预算|计划预算|预算)$/.test(pure)) score += 85;
+        else if (/^实际总价$/.test(pure)) score += 60;
+        if (/组预算|预算关联/.test(pure)) score -= 90;
       } else if (type === "settings") {
         if (/^(投放设置|商品推广设置|推广设置|设置)$/.test(pure)) score += 80;
+      } else if (type === "cpm") {
+        if (/平均千次展现费用|千次展现费用|cpm/.test(pure)) score += 90;
+      } else if (type === "ctr") {
+        if (/^(点击率|ctr)$/.test(pure)) score += 90;
+      } else if (type === "impressions") {
+        if (/^(展示次数|展现次数|曝光次数)$/.test(pure)) score += 90;
+      } else if (type === "clicks") {
+        if (/^(点击次数|点击数)$/.test(pure)) score += 90;
       }
 
       if (compact.length > 20) score -= 25;
@@ -1998,16 +2190,16 @@
     return null;
   }
 
-  // 自动查找页面顶部「千川可用余额 / 账户余额」（用于看板直显 + 余额不足提醒充值）
+  // 自动查找页面顶部「千川可用余额 / 竞价推广可用余额 / 品牌余额」（用于看板直显 + 余额不足提醒充值）
   function autoFindAccountBalanceElement() {
-    const BALANCE_LABEL_RE = /(千川可用余额|账户可用余额|可用余额|账户余额|千川余额|余额\s*[\(（]元[\)）])/;
-    const BALANCE_EXCLUDE_RE = /(冻结|不可用|消返|红包|赠款|授信|昨日|总充值|待入账|退回)/;
+    const BALANCE_LABEL_RE = /(竞价推广可用余额|品牌余额|千川可用余额|账户可用余额|可用余额|账户余额|千川余额|余额\s*[\(（]元[\)）])/;
+    const BALANCE_EXCLUDE_RE = /(冻结|不可用|消返|红包|赠款|福利余额|福利金|授信|昨日|总充值|待入账|退回)/;
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     let node;
     const labelHits = [];
     while ((node = walker.nextNode())) {
       const txt = normalizeText(node.textContent);
-      if (!txt || txt.length > 44 || !BALANCE_LABEL_RE.test(txt) || BALANCE_EXCLUDE_RE.test(txt)) continue;
+      if (!txt || txt.length > 48 || !BALANCE_LABEL_RE.test(txt) || BALANCE_EXCLUDE_RE.test(txt)) continue;
       const parent = node.parentElement;
       if (!parent || !isVisible(parent)) continue;
       if (parent.closest("table, thead, tbody, [role='table'], [role='grid']")) continue;
@@ -2015,8 +2207,14 @@
       // 兼容页面轻度滚动或固定顶栏：允许 top 在 -200 ~ 480px 范围内
       if (rect.top < -200 || rect.top > 480 || rect.height > 120) continue;
 
-      // 情况 1：标签与金额在同一个文本里（如 "可用余额(元) 598,490.56" 或 "可用余额：500元"）
-      const inlineMatch = txt.match(/(?:千川可用余额|账户可用余额|可用余额|账户余额|千川余额|余额)(?:\s*[\(（]元[\)）])?\s*[:：¥￥]?\s*(\d+(?:,\d+)*(?:\.\d+)?)\s*(亿|万|w|W|千|k|K)?/);
+      const labelName = /竞价推广可用余额/.test(txt)
+        ? "竞价可用余额"
+        : /品牌余额/.test(txt)
+          ? "品牌余额"
+          : "可用余额";
+
+      // 情况 1：标签与金额在同一个文本里（如 "可用余额(元) 598,490.56" 或 "品牌余额(元) 0.00"）
+      const inlineMatch = txt.match(/(?:竞价推广可用余额|品牌余额|千川可用余额|账户可用余额|可用余额|账户余额|千川余额|余额)(?:\s*[\(（]元[\)）])?\s*[:：¥￥]?\s*(\d+(?:,\d+)*(?:\.\d+)?)\s*(亿|万|w|W|千|k|K)?/);
       if (inlineMatch) {
         let val = Number(inlineMatch[1].replace(/,/g, ""));
         if (Number.isFinite(val)) {
@@ -2024,12 +2222,18 @@
           if (u === "亿") val *= 1e8;
           else if (u === "万" || u === "w" || u === "W") val *= 1e4;
           else if (u === "千" || u === "k" || u === "K") val *= 1e3;
-          return { el: parent, label: "可用余额", value: Math.round(val * 100) / 100 };
+          return { el: parent, label: labelName, value: Math.round(val * 100) / 100 };
         }
       }
 
-      const priority = /千川可用余额|账户可用余额/.test(txt) ? 100 : /可用余额/.test(txt) ? 85 : /余额\s*[\(（]元[\)）]/.test(txt) ? 75 : 50;
-      labelHits.push({ el: parent, label: "可用余额", priority });
+      const priority = /竞价推广可用余额|品牌余额|千川可用余额|账户可用余额/.test(txt)
+        ? 100
+        : /可用余额/.test(txt)
+          ? 85
+          : /余额\s*[\(（]元[\)）]/.test(txt)
+            ? 75
+            : 50;
+      labelHits.push({ el: parent, label: labelName, priority });
     }
 
     labelHits.sort((a, b) => b.priority - a.priority);
@@ -2049,6 +2253,69 @@
       }
     }
     return null;
+  }
+
+  // 自动读取品牌投放（品牌竞价 / 品牌合约）顶部概览卡片：消耗 / 展示次数 / 点击次数 / 点击率 CTR / 平均千次展现费用 CPM
+  function autoFindBrandOverviewMetrics() {
+    const out = { cost: null, impressions: null, clicks: null, ctr: null, cpm: null };
+    const cards = Array.from(
+      document.querySelectorAll(
+        ".oc-promotion-metric-card, .oc-statistic, .aurora-qc-statistic, [class*='metricCardStatistic'], [class*='metric-card']"
+      )
+    ).filter((c) => isVisible(c));
+
+    for (const card of cards) {
+      const rect = card.getBoundingClientRect();
+      if (rect.width > 640 || rect.height > 280) continue;
+      const titleEl = card.querySelector(
+        "[data-testid='metric-card-title-region'], .aurora-qc-statistic-title, .oc-statistic-title, .card-label, [class*='title']"
+      );
+      const titleTxt = normalizeText(titleEl?.getAttribute?.("title") || titleEl?.innerText || titleEl?.textContent);
+      if (!titleTxt || titleTxt.length > 26) continue;
+
+      const pureTitle = titleTxt.replace(/[（(][^）)]*[）)]/g, "").replace(/\s+/g, "");
+      let field = null;
+      let allowPercent = false;
+      if (/^(消耗|整体消耗|总消耗)$/.test(pureTitle)) field = "cost";
+      else if (/^(展示次数|展现次数|曝光次数)$/.test(pureTitle)) field = "impressions";
+      else if (/^(点击次数|点击数)$/.test(pureTitle)) field = "clicks";
+      else if (/^(点击率|CTR)$/i.test(pureTitle)) {
+        field = "ctr";
+        allowPercent = true;
+      } else if (/^(平均千次展现费用|千次展现费用|CPM)$/i.test(pureTitle)) {
+        field = "cpm";
+      }
+      if (!field || out[field] !== null) continue;
+
+      // 读取主数值：兼容 "0.00 0.00%"、"2.45% +0.12%"、以及拆分整数/小数节点
+      let numBox =
+        card.querySelector(".oc-promotion-metric-card-number, .oc-statistic-content, .aurora-qc-statistic-value-row, .card-value") ||
+        findBestMetricElementInCard(card, titleEl);
+      if (!numBox || !isVisible(numBox)) continue;
+
+      let rawVal = "";
+      if (allowPercent) {
+        // 对于点击率卡片，提取首个数字（带或不带 %），忽略第二个涨跌幅百分比
+        const txt = normalizeText(numBox.innerText || numBox.textContent);
+        const firstToken = txt.split(/\s+/)[0] || txt;
+        rawVal = firstToken;
+      } else {
+        rawVal = readElementMetricText(numBox);
+      }
+      const val = parseMetricNumber(rawVal, { rejectPercent: !allowPercent });
+      if (val !== null && val >= 0) {
+        out[field] = val;
+      }
+    }
+
+    // 兜底派生：若卡片仅给展示+点击+消耗，自动补算 CTR 与 CPM
+    if (out.ctr === null && out.impressions > 0 && out.clicks !== null) {
+      out.ctr = Math.round((out.clicks / out.impressions) * 10000) / 100;
+    }
+    if (out.cpm === null && out.impressions > 0 && out.cost !== null) {
+      out.cpm = Math.round((out.cost / (out.impressions / 1000)) * 100) / 100;
+    }
+    return out;
   }
 
   // 自动查找顶部「整体消耗」指标卡（兼容千川乘方 Aurora / 全域推商品 / 推直播间）
@@ -2376,17 +2643,42 @@
     return Array.from(tr.children).filter((c) => c.tagName === "TD" || c.tagName === "TH");
   }
 
-  // 策略 1 & 2：标准 <table> + Arco/Semi/Ant/rc-table 表头表体拆分 & 左右固定列拆分 <table>
+  // 从表头 <thead> 的汇总行（如 ovui-table 的「共N条计划」）提取官方全量 ROI / CPM / CTR 兜底值
+  function extractTheadSummaryMetrics(table, headerCols, colIndices) {
+    if (!table || !headerCols || headerCols.length === 0) return null;
+    const summaryTr = Array.from(table.querySelectorAll("thead tr")).find((tr) => isVisible(tr) && isTheadSummaryRow(tr));
+    if (!summaryTr) return null;
+    const cells = getDirectRowCells(summaryTr);
+    if (cells.length === 0) return null;
+    const expectedCols = headerCols.length;
+    const readCol = (idx, allowPercent = false) => {
+      if (idx === null || idx === undefined || idx < 0) return null;
+      const cell = findRowCellByColumn(cells, idx, headerCols[idx]?.rect, expectedCols);
+      if (!cell) return null;
+      return parseMetricNumber(cell.innerText || cell.textContent, { rejectPercent: !allowPercent });
+    };
+    return {
+      roi: readCol(colIndices.roiIdx, false),
+      cost: readCol(colIndices.costIdx, false),
+      cpm: readCol(colIndices.cpmIdx, false),
+      ctr: readCol(colIndices.ctrIdx, true),
+      impressions: readCol(colIndices.impIdx, false),
+      clicks: readCol(colIndices.clickIdx, false),
+    };
+  }
+
+  // 策略 1 & 2：标准 <table> + Arco/Semi/Ant/rc-table/doris-Table 表头表体拆分 & 左右固定列拆分 <table>
   function scanHtmlTables() {
     const tables = Array.from(document.querySelectorAll("table")).filter((t) => isVisible(t));
     if (tables.length === 0) return null;
 
+    const scene = detectPageScene();
     const seenRows = new Set();
     const rowsResult = [];
     let excludedSummaryCount = 0;
     let matchedMeta = null;
 
-    // 1) 标准单表（同一 <table> 同时含表头和数据行）
+    // 1) 标准单表（同一 <table> 同时含表头和数据行，兼容品牌合约 doris-Table）
     for (const table of tables) {
       const headerCols = extractTableHeaderLeafCells(table);
       if (headerCols.length < 2) continue;
@@ -2396,20 +2688,28 @@
 
       const headerTexts = headerCols.map((c) => c.text);
       const roiIdx = findBestColumnIndex(headerTexts, config.roiHeaderKeyword, "roi");
-      if (roiIdx === -1) continue;
-
       const costIdx = findBestColumnIndex(headerTexts, config.costHeaderKeyword, "cost");
-      const statusIdx = findBestColumnIndex(headerTexts, "调控状态,计划状态,投放状态,商品状态,状态", "status");
-      const budgetIdx = findBestColumnIndex(headerTexts, "调控预算,每日预算,日预算,计划预算,预算", "budget");
+      const cpmIdx = findBestColumnIndex(headerTexts, "平均千次展现费用,千次展现费用,CPM", "cpm");
+      const ctrIdx = findBestColumnIndex(headerTexts, "点击率,CTR", "ctr");
+      const impIdx = findBestColumnIndex(headerTexts, "展示次数,展现次数,曝光次数", "impressions");
+      const clickIdx = findBestColumnIndex(headerTexts, "点击次数,点击数", "clicks");
+      const isBrandLikeTable = costIdx >= 0 && (scene.isBrand || cpmIdx >= 0 || ctrIdx >= 0 || impIdx >= 0);
+      if (roiIdx === -1 && !isBrandLikeTable) continue;
+
+      const statusIdx = findBestColumnIndex(headerTexts, "调控状态,计划状态,预定单状态,投放状态,商品状态,状态", "status");
+      const budgetIdx = findBestColumnIndex(headerTexts, "调控预算,每日预算,日预算,计划预算,预算,实际总价", "budget");
       const settingsIdx = findBestColumnIndex(headerTexts, "投放设置,商品推广设置,推广设置,设置", "settings");
       let nameIdx = findBestColumnIndex(headerTexts, config.nameHeaderKeyword, "name");
       if (nameIdx === -1) nameIdx = 0;
 
+      const theadSummary = extractTheadSummaryMetrics(table, headerCols, { roiIdx, costIdx, cpmIdx, ctrIdx, impIdx, clickIdx });
       matchedMeta = {
         engine: "standard-table",
-        roiHeader: headerTexts[roiIdx],
+        roiHeader: roiIdx >= 0 ? headerTexts[roiIdx] : (cpmIdx >= 0 ? headerTexts[cpmIdx] : "(品牌曝光表)"),
         costHeader: costIdx >= 0 ? headerTexts[costIdx] : "(未匹配)",
         nameHeader: headerTexts[nameIdx] || "(首列)",
+        hasRoiCol: roiIdx >= 0,
+        summaryMetrics: theadSummary,
       };
 
       bodyRows.forEach((tr, i) => {
@@ -2420,12 +2720,21 @@
           return;
         }
         const expectedCols = headerCols.length;
-        const roiCell = findRowCellByColumn(cells, roiIdx, headerCols[roiIdx]?.rect, expectedCols);
-        const roiVal = parseMetricNumber(roiCell?.innerText || roiCell?.textContent);
+        const roiCell = roiIdx >= 0 ? findRowCellByColumn(cells, roiIdx, headerCols[roiIdx]?.rect, expectedCols) : null;
+        const roiVal = roiCell ? parseMetricNumber(roiCell.innerText || roiCell.textContent) : null;
         const costCell =
           costIdx >= 0 ? findRowCellByColumn(cells, costIdx, headerCols[costIdx]?.rect, expectedCols) : null;
         const costVal = costCell ? parseMetricNumber(costCell.innerText || costCell.textContent) : null;
-        if (roiVal === null && (costVal === null || costVal <= 0)) return;
+        const cpmCell = cpmIdx >= 0 ? findRowCellByColumn(cells, cpmIdx, headerCols[cpmIdx]?.rect, expectedCols) : null;
+        const cpmVal = cpmCell ? parseMetricNumber(cpmCell.innerText || cpmCell.textContent) : null;
+        const ctrCell = ctrIdx >= 0 ? findRowCellByColumn(cells, ctrIdx, headerCols[ctrIdx]?.rect, expectedCols) : null;
+        const ctrVal = ctrCell ? parseMetricNumber(ctrCell.innerText || ctrCell.textContent, { rejectPercent: false }) : null;
+        const impCell = impIdx >= 0 ? findRowCellByColumn(cells, impIdx, headerCols[impIdx]?.rect, expectedCols) : null;
+        const impVal = impCell ? parseMetricNumber(impCell.innerText || impCell.textContent) : null;
+        const clickCell = clickIdx >= 0 ? findRowCellByColumn(cells, clickIdx, headerCols[clickIdx]?.rect, expectedCols) : null;
+        const clickVal = clickCell ? parseMetricNumber(clickCell.innerText || clickCell.textContent) : null;
+
+        if (roiVal === null && (costVal === null || costVal <= 0) && (impVal === null || impVal <= 0)) return;
 
         const budgetCell =
           budgetIdx >= 0 ? findRowCellByColumn(cells, budgetIdx, headerCols[budgetIdx]?.rect, expectedCols) : null;
@@ -2450,10 +2759,16 @@
             roi: roiVal,
             cost: costVal,
             budget: budgetVal,
+            cpm: cpmVal,
+            ctr: ctrVal,
+            impressions: impVal,
+            clicks: clickVal,
             rowEls: [tr],
             roiCell,
             costCell,
             statusCell,
+            cpmCell,
+            ctrCell,
           });
         }
       });
@@ -2463,7 +2778,7 @@
       }
     }
 
-    // 2) 表头/表体拆分表（Arco / Semi / Ant / ByteDance 固定表头或固定列双/多 <table>）
+    // 2) 表头/表体拆分表（Arco / Semi / Ant / ByteDance ovui-table 固定表头或固定列双/多 <table>）
     const headerOnlyTables = tables.filter((t) => {
       const headers = extractTableHeaderLeafCells(t);
       const dataTrs = Array.from(t.querySelectorAll("tbody tr")).filter((tr) => !isIgnoredTableRow(tr));
@@ -2499,23 +2814,32 @@
 
       const headerTexts = allHeaderCols.map((c) => c.text);
       let roiHIdx = findBestColumnIndex(headerTexts, config.roiHeaderKeyword, "roi");
-      if (roiHIdx === -1) continue;
-
       const costHIdx = findBestColumnIndex(headerTexts, config.costHeaderKeyword, "cost");
-      const statusHIdx = findBestColumnIndex(headerTexts, "调控状态,计划状态,投放状态,商品状态,状态", "status");
-      const budgetHIdx = findBestColumnIndex(headerTexts, "调控预算,每日预算,日预算,计划预算,预算", "budget");
+      const cpmHIdx = findBestColumnIndex(headerTexts, "平均千次展现费用,千次展现费用,CPM", "cpm");
+      const ctrHIdx = findBestColumnIndex(headerTexts, "点击率,CTR", "ctr");
+      const impHIdx = findBestColumnIndex(headerTexts, "展示次数,展现次数,曝光次数", "impressions");
+      const clickHIdx = findBestColumnIndex(headerTexts, "点击次数,点击数", "clicks");
+      const isBrandLikeSplit = costHIdx >= 0 && (scene.isBrand || cpmHIdx >= 0 || ctrHIdx >= 0 || impHIdx >= 0);
+      if (roiHIdx === -1 && !isBrandLikeSplit) continue;
+
+      const statusHIdx = findBestColumnIndex(headerTexts, "调控状态,计划状态,预定单状态,投放状态,商品状态,状态", "status");
+      const budgetHIdx = findBestColumnIndex(headerTexts, "调控预算,每日预算,日预算,计划预算,预算,实际总价", "budget");
       const settingsHIdx = findBestColumnIndex(headerTexts, "投放设置,商品推广设置,推广设置,设置", "settings");
       const nameHIdx = findBestColumnIndex(headerTexts, config.nameHeaderKeyword, "name");
 
-      let roiCol = allHeaderCols[roiHIdx];
+      let roiCol = roiHIdx >= 0 ? allHeaderCols[roiHIdx] : null;
       const costCol = costHIdx >= 0 ? allHeaderCols[costHIdx] : null;
+      const cpmCol = cpmHIdx >= 0 ? allHeaderCols[cpmHIdx] : null;
+      const ctrCol = ctrHIdx >= 0 ? allHeaderCols[ctrHIdx] : null;
+      const impCol = impHIdx >= 0 ? allHeaderCols[impHIdx] : null;
+      const clickCol = clickHIdx >= 0 ? allHeaderCols[clickHIdx] : null;
       const statusCol = statusHIdx >= 0 ? allHeaderCols[statusHIdx] : null;
       const budgetCol = budgetHIdx >= 0 ? allHeaderCols[budgetHIdx] : null;
       const settingsCol = settingsHIdx >= 0 ? allHeaderCols[settingsHIdx] : null;
       const firstNamedHeader = allHeaderCols.find((c) => normalizeText(c.text).length > 0) || allHeaderCols[0];
       const nameCol = nameHIdx >= 0 ? allHeaderCols[nameHIdx] : firstNamedHeader;
 
-      // 找到与 roiCol 水平位置重叠的主表体 table
+      // 找到与目标列水平位置重叠的主表体 table
       const pickBodyTableForHeader = (col) => {
         if (!col || !col.rect) return siblingBodyTables[0];
         let bestTable = null;
@@ -2537,12 +2861,18 @@
         return bestTable || siblingBodyTables[0];
       };
 
-      let roiBodyTable = pickBodyTableForHeader(roiCol);
-      const costBodyTable = costCol ? pickBodyTableForHeader(costCol) : roiBodyTable;
-      const statusBodyTable = statusCol ? pickBodyTableForHeader(statusCol) : roiBodyTable;
-      const budgetBodyTable = budgetCol ? pickBodyTableForHeader(budgetCol) : roiBodyTable;
-      const settingsBodyTable = settingsCol ? pickBodyTableForHeader(settingsCol) : roiBodyTable;
-      const nameBodyTable = nameCol ? pickBodyTableForHeader(nameCol) : roiBodyTable;
+      const anchorCol = roiCol || costCol || cpmCol || impCol || nameCol;
+      let anchorBodyTable = pickBodyTableForHeader(anchorCol);
+      let roiBodyTable = roiCol ? pickBodyTableForHeader(roiCol) : anchorBodyTable;
+      const costBodyTable = costCol ? pickBodyTableForHeader(costCol) : anchorBodyTable;
+      const cpmBodyTable = cpmCol ? pickBodyTableForHeader(cpmCol) : anchorBodyTable;
+      const ctrBodyTable = ctrCol ? pickBodyTableForHeader(ctrCol) : anchorBodyTable;
+      const impBodyTable = impCol ? pickBodyTableForHeader(impCol) : anchorBodyTable;
+      const clickBodyTable = clickCol ? pickBodyTableForHeader(clickCol) : anchorBodyTable;
+      const statusBodyTable = statusCol ? pickBodyTableForHeader(statusCol) : anchorBodyTable;
+      const budgetBodyTable = budgetCol ? pickBodyTableForHeader(budgetCol) : anchorBodyTable;
+      const settingsBodyTable = settingsCol ? pickBodyTableForHeader(settingsCol) : anchorBodyTable;
+      const nameBodyTable = nameCol ? pickBodyTableForHeader(nameCol) : anchorBodyTable;
 
       const getValidRows = (bt) => {
         const allTrs = Array.from(bt.querySelectorAll("tbody tr")).filter((tr) => getDirectRowCells(tr).length > 0);
@@ -2564,38 +2894,45 @@
         return valid;
       };
 
-      let roiRows = getValidRows(roiBodyTable);
-      // 兜底：如 /uni-prom（推直播间）存在「综合营销ROI」全为 "-" 而「整体支付ROI」有实数，自动切换到有实数的候选 ROI 列
+      let anchorRows = getValidRows(anchorBodyTable);
+      // 兜底：如 /uni-prom（推直播间）或品牌竞价存在首选 ROI 列全为 "-" 而备选 ROI 列有实数，自动切换到有实数的候选 ROI 列
       const countNumericForCol = (col, rowsPool) =>
         rowsPool.reduce((acc, r) => {
           const cell = findRowCellByColumn(r.cells, col.idx, col.rect, col.colCount || 0);
           return acc + (parseMetricNumber(cell?.innerText || cell?.textContent) !== null ? 1 : 0);
         }, 0);
-      if (roiRows.length > 0 && countNumericForCol(roiCol, roiRows) === 0) {
+      if (roiCol && anchorRows.length > 0 && countNumericForCol(roiCol, anchorRows) === 0) {
         const altIndices = headerTexts
           .map((txt, idx) => ({ txt, idx }))
           .filter(({ txt, idx }) => idx !== roiHIdx && /roi/i.test(txt) && !ROI_EXCLUDE_RE.test(txt));
         for (const alt of altIndices) {
           const altCol = allHeaderCols[alt.idx];
           const altBody = pickBodyTableForHeader(altCol);
-          const altRows = altBody === roiBodyTable ? roiRows : getValidRows(altBody);
+          const altRows = altBody === anchorBodyTable ? anchorRows : getValidRows(altBody);
           if (countNumericForCol(altCol, altRows) > 0) {
             roiHIdx = alt.idx;
             roiCol = altCol;
             roiBodyTable = altBody;
-            roiRows = altRows;
+            anchorBodyTable = altBody;
+            anchorRows = altRows;
             break;
           }
         }
       }
-      const costRows = costBodyTable === roiBodyTable ? roiRows : getValidRows(costBodyTable);
-      const statusRows = statusBodyTable === roiBodyTable ? roiRows : getValidRows(statusBodyTable);
-      const budgetRows = budgetBodyTable === roiBodyTable ? roiRows : getValidRows(budgetBodyTable);
-      const settingsRows = settingsBodyTable === roiBodyTable ? roiRows : getValidRows(settingsBodyTable);
-      const nameRows = nameBodyTable === roiBodyTable ? roiRows : getValidRows(nameBodyTable);
+
+      const roiRows = roiBodyTable === anchorBodyTable ? anchorRows : getValidRows(roiBodyTable);
+      const costRows = costBodyTable === anchorBodyTable ? anchorRows : getValidRows(costBodyTable);
+      const cpmRows = cpmBodyTable === anchorBodyTable ? anchorRows : getValidRows(cpmBodyTable);
+      const ctrRows = ctrBodyTable === anchorBodyTable ? anchorRows : getValidRows(ctrBodyTable);
+      const impRows = impBodyTable === anchorBodyTable ? anchorRows : getValidRows(impBodyTable);
+      const clickRows = clickBodyTable === anchorBodyTable ? anchorRows : getValidRows(clickBodyTable);
+      const statusRows = statusBodyTable === anchorBodyTable ? anchorRows : getValidRows(statusBodyTable);
+      const budgetRows = budgetBodyTable === anchorBodyTable ? anchorRows : getValidRows(budgetBodyTable);
+      const settingsRows = settingsBodyTable === anchorBodyTable ? anchorRows : getValidRows(settingsBodyTable);
+      const nameRows = nameBodyTable === anchorBodyTable ? anchorRows : getValidRows(nameBodyTable);
 
       const findPairedRow = (targetRow, targetIdx, pool) => {
-        if (pool === roiRows) return targetRow;
+        if (pool === anchorRows) return targetRow;
         if (targetRow.rowKey) {
           const byKey = pool.find((r) => r.rowKey && r.rowKey === targetRow.rowKey);
           if (byKey) return byKey;
@@ -2606,28 +2943,53 @@
         return pool[targetIdx] || null;
       };
 
-      matchedMeta = {
-        engine: "split-table",
-        roiHeader: roiCol.text,
-        costHeader: costCol ? costCol.text : "(未匹配)",
-        nameHeader: nameCol ? nameCol.text : "(首列)",
+      const readPairedMetric = (rowObj, idx, col, pool, allowPercent = false) => {
+        if (!col) return { cell: null, val: null, row: null };
+        const pr = findPairedRow(rowObj, idx, pool);
+        if (!pr) return { cell: null, val: null, row: null };
+        const cell = findRowCellByColumn(pr.cells, col.idx, col.rect, col.colCount || 0);
+        const val = cell ? parseMetricNumber(cell.innerText || cell.textContent, { rejectPercent: !allowPercent }) : null;
+        return { cell, val, row: pr };
       };
 
-      roiRows.forEach((rowObj, idx) => {
-        const roiCell = findRowCellByColumn(rowObj.cells, roiCol.idx, roiCol.rect, roiCol.colCount || 0);
-        const roiVal = parseMetricNumber(roiCell?.innerText || roiCell?.textContent);
+      // 提取表头汇总行（ovui-table 的「共N条计划」）的官方汇总 ROI / CPM / CTR
+      let splitSummary = null;
+      if (roiCol?.table) {
+        const hCols = extractTableHeaderLeafCells(roiCol.table);
+        splitSummary = extractTheadSummaryMetrics(roiCol.table, hCols, {
+          roiIdx: roiCol.idx,
+          costIdx: costCol && costCol.table === roiCol.table ? costCol.idx : -1,
+          cpmIdx: cpmCol && cpmCol.table === roiCol.table ? cpmCol.idx : -1,
+          ctrIdx: ctrCol && ctrCol.table === roiCol.table ? ctrCol.idx : -1,
+          impIdx: impCol && impCol.table === roiCol.table ? impCol.idx : -1,
+          clickIdx: clickCol && clickCol.table === roiCol.table ? clickCol.idx : -1,
+        });
+      }
 
-        let costVal = null;
-        let costRow = null;
-        let costCell = null;
-        if (costCol) {
-          costRow = findPairedRow(rowObj, idx, costRows);
-          if (costRow) {
-            costCell = findRowCellByColumn(costRow.cells, costCol.idx, costCol.rect, costCol.colCount || 0);
-            costVal = parseMetricNumber(costCell?.innerText || costCell?.textContent);
-          }
-        }
-        if (roiVal === null && (costVal === null || costVal <= 0)) return;
+      matchedMeta = {
+        engine: "split-table",
+        roiHeader: roiCol ? roiCol.text : (cpmCol ? cpmCol.text : "(品牌曝光表)"),
+        costHeader: costCol ? costCol.text : "(未匹配)",
+        nameHeader: nameCol ? nameCol.text : "(首列)",
+        hasRoiCol: Boolean(roiCol),
+        summaryMetrics: splitSummary,
+      };
+
+      anchorRows.forEach((rowObj, idx) => {
+        const roiRead = readPairedMetric(rowObj, idx, roiCol, roiRows, false);
+        const costRead = readPairedMetric(rowObj, idx, costCol, costRows, false);
+        const cpmRead = readPairedMetric(rowObj, idx, cpmCol, cpmRows, false);
+        const ctrRead = readPairedMetric(rowObj, idx, ctrCol, ctrRows, true);
+        const impRead = readPairedMetric(rowObj, idx, impCol, impRows, false);
+        const clickRead = readPairedMetric(rowObj, idx, clickCol, clickRows, false);
+
+        const roiCell = roiRead.cell;
+        const roiVal = roiRead.val;
+        const costRow = costRead.row;
+        const costCell = costRead.cell;
+        const costVal = costRead.val;
+
+        if (roiVal === null && (costVal === null || costVal <= 0) && (impRead.val === null || impRead.val <= 0)) return;
 
         let budgetCell = null;
         if (budgetCol) {
@@ -2677,10 +3039,16 @@
             roi: roiVal,
             cost: costVal,
             budget: budgetVal,
+            cpm: cpmRead.val,
+            ctr: ctrRead.val,
+            impressions: impRead.val,
+            clicks: clickRead.val,
             rowEls: pairedRowEls,
             roiCell,
             costCell,
             statusCell,
+            cpmCell: cpmRead.cell,
+            ctrCell: ctrRead.cell,
           });
         }
       });
@@ -3354,6 +3722,8 @@
       cost_hit: "🚨 计划预算已满（请加预算）",
       cost_warn: "⚡ 计划预算不足（请加预算）",
       expired: "⚠️ 计划已过保提醒（防跑偏/跑飞）",
+      cpm_high: "📈 品牌 CPM 偏高提醒",
+      ctr_low: "📉 品牌点击率 CTR 偏低提醒",
     };
 
     const timeStr = new Date().toLocaleString("zh-CN", { hour12: false });
@@ -3537,6 +3907,84 @@
     return { state, pct };
   }
 
+  // ---------- 品牌投放效率指标（CPM 偏高 / CTR 偏低）判断与推送 ----------
+  function checkAndAlertBrandEfficiency(targetKey, label, metrics, extraLines = [], batchQueue = null) {
+    const cpmLimit =
+      config.cpmUpperLimit !== "" && config.cpmUpperLimit !== null && Number(config.cpmUpperLimit) > 0
+        ? Number(config.cpmUpperLimit)
+        : null;
+    const ctrLimit =
+      config.ctrLowerLimit !== "" && config.ctrLowerLimit !== null && Number(config.ctrLowerLimit) > 0
+        ? Number(config.ctrLowerLimit)
+        : null;
+    const hits = [];
+
+    const fire = (direction, title, summary, compactLine, threshold) => {
+      hits.push({ direction, threshold });
+      if (config.pushOnLow === false) return;
+      const cdKey = `${targetKey}:${direction}`;
+      const cdMin = Math.max(1, Number(config.lowCooldownMin ?? 30));
+      const cooldownMs = cdMin * 60 * 1000;
+      const last = cooldownMap.get(cdKey);
+      const now = Date.now();
+      if (last && now - last.ts < cooldownMs) return;
+      cooldownMap.set(cdKey, { ts: now, count: (last?.count || 0) + 1, direction, day: getLocalDayKey() });
+      persistCooldownMap();
+
+      const detailLines = [
+        `触发时间：${new Date().toLocaleString("zh-CN", { hour12: false })}`,
+        ...extraLines,
+        `冷却策略：同类 ${cdMin} 分钟内不重复推送`,
+        `页面标题：${document.title || "监控页面"}`,
+      ];
+      const alertObj = {
+        category: direction,
+        label,
+        shortLabel: label.replace(/^(计划|预定单)「|」$/g, ""),
+        title,
+        summary,
+        compactLine,
+        detailLines,
+        beepLevel: "warn",
+        logLevel: "warn",
+        pushLevel: "warn",
+      };
+      if (batchQueue && config.mergeBatchAlerts !== false) {
+        batchQueue.push(alertObj);
+      } else {
+        playBeep("warn");
+        pushLog("warn", summary);
+        dispatchToBackground({ title, summary, detailLines, level: "warn" });
+      }
+    };
+
+    if (cpmLimit !== null && metrics.cpm !== null && Number.isFinite(metrics.cpm) && metrics.cpm > cpmLimit) {
+      fire(
+        "cpm_high",
+        "📈 品牌 CPM 偏高提醒",
+        `${label} 千次展现费用 CPM = ¥${metrics.cpm}（高于上限 ¥${cpmLimit}）`,
+        `${label} CPM ¥${metrics.cpm}（>¥${cpmLimit}）${extraLines[0] ? ` · ${extraLines[0]}` : ""}`,
+        cpmLimit
+      );
+    }
+    if (
+      ctrLimit !== null &&
+      metrics.ctr !== null &&
+      Number.isFinite(metrics.ctr) &&
+      metrics.ctr < ctrLimit &&
+      ((metrics.impressions !== null && metrics.impressions >= 500) || (metrics.cost !== null && metrics.cost >= Number(config.minCost || 20)))
+    ) {
+      fire(
+        "ctr_low",
+        "📉 品牌点击率 CTR 偏低提醒",
+        `${label} 点击率 CTR = ${metrics.ctr}%（低于下限 ${ctrLimit}%）`,
+        `${label} CTR ${metrics.ctr}%（<${ctrLimit}%）${extraLines[0] ? ` · ${extraLines[0]}` : ""}`,
+        ctrLimit
+      );
+    }
+    return hits;
+  }
+
   // ---------- 千川账户可用余额不足提醒（每 30 分钟内最多推一次，提醒及时充值防断流） ----------
   function checkAndAlertBalance(balanceVal, thresholdVal, label = "千川可用余额") {
     if (!config.balanceAlertEnabled) return "ok";
@@ -3696,6 +4144,8 @@
       let abnormal = snap?.abnormalItems || [];
       let scanMeta = snap?.scanMeta || healthState.lastScanMeta;
 
+      const scene = snap?.scene || detectPageScene();
+      const brandOverview = snap?.brandOverview || (scene.isBrand ? autoFindBrandOverviewMetrics() : null);
       if (!rows) {
         const autoRoi = autoFindRoiElement();
         if (autoRoi) {
@@ -3714,18 +4164,19 @@
         rows = (scanned.rows || []).filter((r) => {
           if (!wantDel && !wantReg) return true;
           const st = String(r.status || "");
-          return (wantDel && /投放中/.test(st)) || (wantReg && /调控中/.test(st));
+          return (wantDel && ACTIVE_DELIVERY_STATUS_RE.test(st)) || (wantReg && /调控中/.test(st));
         });
         abnormal = allAbnormalItems || [];
       }
 
       const isLiveControlScene =
-        location.pathname.includes("/overall-prom/detail") ||
-        /调控/.test(scanMeta?.roiHeader || "") ||
-        /调控/.test(scanMeta?.costHeader || "") ||
-        rows.some((r) => /调控中/.test(String(r.status || "")));
-      const sceneName = isLiveControlScene ? "直播调控" : "商品卡投流";
-      const unitWord = isLiveControlScene ? "条调控任务" : "条计划";
+        !scene.isBrand &&
+        (location.pathname.includes("/overall-prom/detail") ||
+          /调控/.test(scanMeta?.roiHeader || "") ||
+          /调控/.test(scanMeta?.costHeader || "") ||
+          rows.some((r) => /调控中/.test(String(r.status || ""))));
+      const sceneName = scene.isBrand ? (scene.label || "品牌投放") : isLiveControlScene ? "直播调控" : "商品卡投流";
+      const unitWord = scene.isBrand ? scene.unitWord : isLiveControlScene ? "条调控任务" : "条计划";
 
       const lowItems = abnormal.filter((i) => i.direction === "low").sort((a, b) => a.roi - b.roi);
       const highItems = abnormal.filter((i) => i.direction === "high").sort((a, b) => b.roi - a.roi);
@@ -3733,6 +4184,7 @@
         .filter((i) => i.direction === "cost_warn" || i.direction === "cost_hit")
         .sort((a, b) => (b.budgetPct || 0) - (a.budgetPct || 0));
       const expiredItems = abnormal.filter((i) => i.direction === "expired");
+      const brandEffItems = abnormal.filter((i) => i.direction === "cpm_high" || i.direction === "ctr_low");
 
       const validRoiRows = rows.filter((r) => r.roi !== null);
       const totalRowCost = rows.reduce((acc, r) => acc + (r.cost || 0), 0);
@@ -3842,7 +4294,7 @@
         });
         silentBleedPlans.sort((a, b) => a.drop - b.drop);
       }
-      const curBalance = healthState.lastBalanceValue ?? null;
+      const curBalance = healthState.lastAccountBalance ?? healthState.lastBalanceValue ?? null;
       const balanceHoursLeft =
         curBalance !== null && burnRatePerHour && burnRatePerHour > 50
           ? Number((curBalance / burnRatePerHour).toFixed(1))
@@ -3852,14 +4304,23 @@
       const ruleLines = [];
       const costBurnStr =
         costDiff !== null && elapsedMin >= 2 ? `（近${elapsedMin}分+${formatCostDisplay(Math.max(0, costDiff))}）` : "";
+      ruleLines.push(`📊 大盘体检（${sceneName}）`);
+      if (scene.isBrand && brandOverview) {
+        const impTxt = formatCompactCount(brandOverview.impressions);
+        const clkTxt = formatCompactCount(brandOverview.clicks);
+        const ctrTxt = brandOverview.ctr !== null ? `${brandOverview.ctr.toFixed(2)}%` : "--";
+        const cpmTxt = brandOverview.cpm !== null ? `¥${brandOverview.cpm.toFixed(2)}` : "--";
+        ruleLines.push(`• 品牌曝光：展示 ${impTxt}｜点击 ${clkTxt}｜CTR ${ctrTxt}｜CPM ${cpmTxt}`);
+      }
+      if (!scene.isContract || displayRoi !== null) {
+        ruleLines.push(`• ${displayRoiLabel}：${displayRoi ?? "--"}｜${trendWord}`);
+      }
       ruleLines.push(
-        `📊 大盘体检`,
-        `• ${displayRoiLabel}：${displayRoi ?? "--"}｜${trendWord}`,
         `• ${isLiveControlScene ? "调控消耗" : overallCostLabel}：${formatCostDisplay(effectiveCost)}${costBurnStr}｜活跃 ${rows.length} ${unitWord}`
       );
       if (curBalance !== null) {
         ruleLines.push(
-          `• 可用余额：${formatCostDisplay(curBalance)}${balanceHoursLeft !== null ? `（按当前流速约撑 ${balanceHoursLeft}h）` : ""}`
+          `• ${healthState.lastAccountBalanceLabel || "可用余额"}：${formatCostDisplay(curBalance)}${balanceHoursLeft !== null ? `（按当前流速约撑 ${balanceHoursLeft}h）` : ""}`
         );
       }
       if (top3CostSharePct !== null && top3CostSharePct >= 55) {
@@ -3891,6 +4352,16 @@
           );
         });
       }
+      if (brandEffItems.length > 0) {
+        hasBad = true;
+        brandEffItems.slice(0, 3).forEach((p) => {
+          if (p.direction === "cpm_high") {
+            ruleLines.push(`• 📈 ${p.name.slice(0, 15)}｜CPM ¥${p.cpm}（>¥${p.threshold}）→ 调低出价/放宽定向`);
+          } else {
+            ruleLines.push(`• 📉 ${p.name.slice(0, 15)}｜CTR ${p.ctr}%（<${p.threshold}%）→ 更换前3秒素材/封面`);
+          }
+        });
+      }
       if (costItems.length > 0) {
         hasBad = true;
         costItems.slice(0, 3).forEach((p) => {
@@ -3914,12 +4385,13 @@
         ruleLines.push(`• 🟡 灰保过保(${expiredItems.length}条)：${expNames} → 重点盯防跑偏`);
       }
       if (!hasBad) {
-        ruleLines.push(`• 当前无跌破、撞墙或过保风险，运行健康`);
+        ruleLines.push(`• 当前无跌破、撞墙或效率异常风险，运行健康`);
       }
 
       const actions = [];
       if (lowItems.length > 0) actions.push(`1. P0：止损/降价 ${lowItems.length} 条跌破下限计划`);
       if (costItems.length > 0) actions.push(`${actions.length + 1}. P0：给 ${costItems.length} 条预算不足计划补预算`);
+      if (brandEffItems.length > 0) actions.push(`${actions.length + 1}. P1：优化 ${brandEffItems.length} 条品牌 CPM/CTR 异常计划`);
       if (silentBleedPlans.length > 0) actions.push(`${actions.length + 1}. P1：排查 ${silentBleedPlans.length} 条近${elapsedMin}分隐形下滑计划`);
       if (goodPlanPool.length > 0) actions.push(`${actions.length + 1}. P1：对 Top ${goodPlanPool.length} 高ROI计划加预算放量`);
       if (expiredItems.length > 0) actions.push(`${actions.length + 1}. P2：紧盯 ${expiredItems.length} 条灰保已过保计划`);
@@ -3945,13 +4417,26 @@
 
         const metricsData = {
           scene: sceneName,
+          isBrand: Boolean(scene.isBrand),
+          isContract: Boolean(scene.isContract),
           time: timeStr,
           thresholds: {
             roiLower: config.lowerLimit,
             roiUpper: config.upperLimit,
+            cpmUpper: config.cpmUpperLimit || null,
+            ctrLower: config.ctrLowerLimit || null,
             budgetWarnPct: config.budgetWarnPercent,
             balanceWarnLine: config.balanceWarnThreshold ?? null,
           },
+          brandMetrics: brandOverview || null,
+          brandEfficiencyAlerts: brandEffItems.slice(0, 6).map((p) => ({
+            name: p.name.slice(0, 20),
+            type: p.direction,
+            cpm: p.cpm,
+            ctr: p.ctr,
+            threshold: p.threshold,
+            cost: p.cost,
+          })),
           overall: {
             roiLabel: displayRoiLabel,
             roi: displayRoi,
@@ -4136,6 +4621,17 @@
   function evaluateNow() {
     if (!config.enabled) return;
 
+    const scene = detectPageScene();
+    const brandBadgeEl = $("brandSceneBadge");
+    if (brandBadgeEl) {
+      if (scene.isBrand) {
+        brandBadgeEl.textContent = scene.label || "品牌投放";
+        brandBadgeEl.style.display = "inline-block";
+      } else {
+        brandBadgeEl.style.display = "none";
+      }
+    }
+
     // 检测 SPA 路由切换，自动刷新当前页绑定展示并清空旧页面的趋势基线与大盘缓存（避免跨页算错涨跌幅）
     const curPageKey = getPageBindingKey();
     if (healthState.lastPageKey && healthState.lastPageKey !== curPageKey) {
@@ -4226,6 +4722,11 @@
         singleStatus = "warn";
         singleValueText = "加载中";
         singleSubText = `${binding.label || "整体 ROI"} 暂为 0，等待刷新`;
+      } else if (scene.isBrand) {
+        // 品牌竞价 / 品牌合约顶部默认展示 消耗/展示/点击/CTR/CPM，无 ROI 卡时不误报异常
+        singleStatus = "ok";
+        singleValueText = scene.isContract ? "品牌合约" : "品牌竞价";
+        singleSubText = `${scene.label || "品牌投放"} · 监控消耗/CPM/CTR${scene.isContract ? "" : "/ROI"}`;
       } else if (!binding.selector) {
         singleStatus = "warn";
         singleValueText = "未绑定";
@@ -4257,15 +4758,29 @@
       const lowerVal = config.lowerLimit !== "" && config.lowerLimit !== null ? Number(config.lowerLimit) : null;
       const upperVal = config.upperLimit !== "" && config.upperLimit !== null ? Number(config.upperLimit) : null;
 
+      // 品牌竞价顶部无 ROI 卡时，若表头汇总行（共N条计划）含官方全量 7日总支付ROI/直接支付ROI，自动回填整体 ROI
+      if (scene.isBrand && !singleValid && meta?.summaryMetrics?.roi !== null && meta?.summaryMetrics?.roi > 0) {
+        const sRoi = meta.summaryMetrics.roi;
+        const sLabel = meta.roiHeader || "品牌汇总ROI";
+        singleNumericVal = sRoi;
+        singleLabelText = sLabel;
+        singleValid = true;
+        singleValueText = String(sRoi);
+        singleSubText = `${sLabel}: ${sRoi}`;
+        singleFp = `TS:${sRoi}`;
+        singleStatus = checkAndAlert("single_roi", sLabel, sRoi, [], batchQueue);
+      }
+
       if (rows.length === 0) {
-        $("tableScanSummary").textContent =
-          "暂未识别到含 ROI 列的表格（请确认列表已加载，或点右上角「复制诊断」发给开发者）";
-        tableStatus = "warn";
-        tableValueText = "0条计划";
-        tableSubText = "未识别到计划表格";
+        $("tableScanSummary").textContent = scene.isBrand
+          ? `${scene.label || "品牌投放"}：当前日期/筛选条件下暂无在投计划数据`
+          : "暂未识别到含 ROI 列的表格（请确认列表已加载，或点右上角「复制诊断」发给开发者）";
+        tableStatus = scene.isBrand ? "ok" : "warn";
+        tableValueText = scene.isContract ? "0条预定单" : "0条计划";
+        tableSubText = scene.isBrand ? `${scene.label || "品牌投放"}暂无数据` : "未识别到计划表格";
       } else {
         tableValid = true;
-        tableFp = rows.map((r) => `${r.id}:${r.cost ?? ""}:${r.roi}`).join("|");
+        tableFp = rows.map((r) => `${r.id}:${r.cost ?? ""}:${r.roi ?? ""}:${r.cpm ?? ""}:${r.ctr ?? ""}`).join("|");
 
         let activeCount = 0;
         let alertCount = 0;
@@ -4283,12 +4798,13 @@
             : null;
         let costAlertCount = 0;
         let expiredCount = 0;
+        let brandEffAlertCount = 0;
 
         for (let rowIdx = 0; rowIdx < rows.length; rowIdx++) {
           const row = rows[rowIdx];
           if (wantDelivering || wantRegulating) {
             const stText = String(row.status || "");
-            const matchDel = wantDelivering && /投放中/.test(stText);
+            const matchDel = wantDelivering && ACTIVE_DELIVERY_STATUS_RE.test(stText);
             const matchReg = wantRegulating && /调控中/.test(stText);
             if (!matchDel && !matchReg) {
               statusSkipped++;
@@ -4297,6 +4813,8 @@
           }
           latestFilteredRows.push(row);
 
+          const rowPrefix = scene.isContract ? "预定单" : "计划";
+
           // 0) 过保计划黄色标记：仅标记明确的灰色「保」（已过保），绿保和无保图标均不显示
           if (config.markExpiredGuarantee !== false && row.guaranteeState === "expired") {
             expiredCount++;
@@ -4304,7 +4822,7 @@
             if (row.cost !== null) expExtra.push(`当前消耗：${formatCostDisplay(row.cost)}`);
             if (row.roi !== null) expExtra.push(`当前 ROI：${row.roi}`);
             if (row.status) expExtra.push(`状态：${row.status}`);
-            checkAndAlertExpired(row.id, `计划「${row.name}」`, row.guaranteeState, expExtra, batchQueue);
+            checkAndAlertExpired(row.id, `${rowPrefix}「${row.name}」`, row.guaranteeState, expExtra, batchQueue);
             abnormalItems.push({
               id: `${row.id}:expired`,
               rowOrder: rowIdx + 1,
@@ -4322,15 +4840,16 @@
             });
           }
 
-          // 1) 单计划 / 调控任务「消耗撞墙」监测（不受 minCost 限制，以免小预算任务如 ¥80 预算撞墙时被 ¥100 门槛漏报！）
+          // 1) 单计划 / 预定单 / 调控任务「消耗撞墙」监测（不受 minCost 限制）
           let rowCostState = "ok";
           if (config.costAlertEnabled && row.cost !== null && row.cost > 0) {
             const cap = manualSingleCap || (row.budget && row.budget > 0 ? row.budget : null);
             if (cap) {
               const costExtra = [];
               if (row.roi !== null) costExtra.push(`当前 ROI：${row.roi}`);
+              if (row.cpm !== null && row.cpm !== undefined) costExtra.push(`CPM：¥${row.cpm}`);
               if (row.status) costExtra.push(`状态：${row.status}`);
-              const costRes = checkAndAlertCost(`cost_row:${row.id}`, `计划「${row.name}」`, row.cost, cap, costExtra, batchQueue);
+              const costRes = checkAndAlertCost(`cost_row:${row.id}`, `${rowPrefix}「${row.name}」`, row.cost, cap, costExtra, batchQueue);
               if (costRes.state !== "ok") {
                 rowCostState = costRes.state;
                 costAlertCount++;
@@ -4360,7 +4879,53 @@
             costSkipped++;
             continue;
           }
-          if (row.roi === null) continue;
+
+          // 2) 品牌效率指标监测（CPM 上限 / CTR 下限，品牌竞价 & 品牌合约均生效）
+          if (row.cpm !== null || row.ctr !== null) {
+            const bExtra = [];
+            if (row.cost !== null) bExtra.push(`当前消耗：${formatCostDisplay(row.cost)}`);
+            if (row.impressions !== null) bExtra.push(`展示：${formatCompactCount(row.impressions)}`);
+            if (row.status) bExtra.push(`状态：${row.status}`);
+            const effHits = checkAndAlertBrandEfficiency(
+              `brand_row:${row.id}`,
+              `${rowPrefix}「${row.name}」`,
+              { cpm: row.cpm, ctr: row.ctr, cost: row.cost, impressions: row.impressions },
+              bExtra,
+              batchQueue
+            );
+            for (const hit of effHits) {
+              brandEffAlertCount++;
+              alertCount++;
+              worst = mergeStatus(worst, "high");
+              abnormalItems.push({
+                id: `${row.id}:${hit.direction}`,
+                rowOrder: rowIdx + 1,
+                name: row.name,
+                status: row.status,
+                roi: row.roi,
+                cost: row.cost,
+                budget: row.budget || null,
+                cpm: row.cpm,
+                ctr: row.ctr,
+                impressions: row.impressions,
+                direction: hit.direction,
+                threshold: hit.threshold,
+                rowEls: row.rowEls || [],
+                roiCell: row.roiCell || null,
+                costCell: row.costCell || null,
+                statusCell: row.statusCell || null,
+                cpmCell: row.cpmCell || null,
+                ctrCell: row.ctrCell || null,
+              });
+            }
+          }
+
+          if (row.roi === null) {
+            if (scene.isBrand || meta?.hasRoiCol === false) {
+              activeCount++;
+            }
+            continue;
+          }
 
           activeCount++;
           if (row.roi < minRoi) minRoi = row.roi;
@@ -4369,8 +4934,10 @@
           const extra = [];
           if (row.cost !== null) extra.push(`当前消耗：${formatCostDisplay(row.cost)}`);
           if (row.budget) extra.push(`计划预算：${formatCostDisplay(row.budget)}`);
+          if (row.cpm !== null && row.cpm !== undefined) extra.push(`CPM：¥${row.cpm}`);
+          if (row.ctr !== null && row.ctr !== undefined) extra.push(`CTR：${row.ctr}%`);
           if (row.status) extra.push(`状态：${row.status}`);
-          const st = checkAndAlert(`row:${row.id}`, `计划「${row.name}」`, row.roi, extra, batchQueue);
+          const st = checkAndAlert(`row:${row.id}`, `${rowPrefix}「${row.name}」`, row.roi, extra, batchQueue);
           if (st !== "ok") {
             alertCount++;
             worst = mergeStatus(worst, st);
@@ -4382,6 +4949,8 @@
               roi: row.roi,
               cost: row.cost,
               budget: row.budget || null,
+              cpm: row.cpm,
+              ctr: row.ctr,
               direction: st,
               threshold: st === "low" ? lowerVal : upperVal,
               rowEls: row.rowEls || [],
@@ -4396,14 +4965,68 @@
         if (statusSkipped > 0) filterNotes.push(`状态过滤${statusSkipped}条`);
         if (costSkipped > 0) filterNotes.push(`低于消耗门槛¥${minCost}过滤${costSkipped}条`);
         const filterNoteStr = filterNotes.length > 0 ? `（${filterNotes.join("，")}）` : "";
-        const rangeText = activeCount > 0 ? `ROI ${minRoi}~${maxRoi}` : `0条达标${filterNoteStr}`;
+        const hasRoiRange = Number.isFinite(minRoi) && Number.isFinite(maxRoi);
+        const rangeText = hasRoiRange
+          ? `ROI ${minRoi}~${maxRoi}`
+          : activeCount > 0 && scene.isBrand
+            ? `${scene.label || "品牌投放"} ${activeCount}条有效`
+            : `0条达标${filterNoteStr}`;
         const costNote = costAlertCount > 0 ? `，预算不足 ${costAlertCount} 条` : "";
         const expNote = expiredCount > 0 ? `，过保 ${expiredCount} 条` : "";
+        const brandNote = brandEffAlertCount > 0 ? `，品牌效率 ${brandEffAlertCount} 条` : "";
         const colHint = meta ? ` · 列[${meta.nameHeader}|${meta.costHeader}|${meta.roiHeader}]` : "";
-        $("tableScanSummary").textContent = `已识别 ${rows.length} 条，达标 ${activeCount} 条，异常 ${alertCount} 条${costNote}${expNote}${filterNoteStr}${activeCount > 0 ? `（${rangeText}）` : ""}${colHint}`;
+        $("tableScanSummary").textContent = `已识别 ${rows.length} 条，有效 ${activeCount} 条，异常 ${alertCount} 条${costNote}${brandNote}${expNote}${filterNoteStr}${activeCount > 0 ? `（${rangeText}）` : ""}${colHint}`;
         tableStatus = worst;
         tableValueText = alertCount > 0 ? `${alertCount}条异常` : `${activeCount}条正常`;
         tableSubText = rangeText;
+      }
+    }
+
+    // 品牌概览大盘卡片采集与展示（品牌竞价 & 品牌合约自动显示：展示 / 点击 / CTR / CPM）
+    const brandOverview = scene.isBrand ? autoFindBrandOverviewMetrics() : null;
+    if (brandOverview && latestTableMeta?.summaryMetrics) {
+      const sm = latestTableMeta.summaryMetrics;
+      if (brandOverview.impressions === null && sm.impressions !== null) brandOverview.impressions = sm.impressions;
+      if (brandOverview.clicks === null && sm.clicks !== null) brandOverview.clicks = sm.clicks;
+      if (brandOverview.ctr === null && sm.ctr !== null) brandOverview.ctr = sm.ctr;
+      if (brandOverview.cpm === null && sm.cpm !== null) brandOverview.cpm = sm.cpm;
+    }
+    const brandBarEl = $("brandMetricsBar");
+    if (brandBarEl) {
+      if (scene.isBrand) {
+        brandBarEl.style.display = "grid";
+        $("brandImpVal").textContent = formatCompactCount(brandOverview?.impressions);
+        $("brandClickVal").textContent = formatCompactCount(brandOverview?.clicks);
+        const ctrEl = $("brandCtrVal");
+        const cpmEl = $("brandCpmVal");
+        const ctrVal = brandOverview?.ctr;
+        const cpmVal = brandOverview?.cpm;
+        ctrEl.textContent = ctrVal !== null && ctrVal !== undefined ? `${ctrVal.toFixed(2)}%` : "--";
+        cpmEl.textContent = cpmVal !== null && cpmVal !== undefined ? `¥${cpmVal.toFixed(2)}` : "--";
+        const ctrLim = config.ctrLowerLimit !== "" && Number(config.ctrLowerLimit) > 0 ? Number(config.ctrLowerLimit) : null;
+        const cpmLim = config.cpmUpperLimit !== "" && Number(config.cpmUpperLimit) > 0 ? Number(config.cpmUpperLimit) : null;
+        ctrEl.className = `brand-metric-v${ctrLim !== null && ctrVal !== null && ctrVal > 0 && ctrVal < ctrLim ? " warn" : ""}`;
+        cpmEl.className = `brand-metric-v${cpmLim !== null && cpmVal !== null && cpmVal > cpmLim ? " warn" : ""}`;
+      } else {
+        brandBarEl.style.display = "none";
+      }
+    }
+    // 若在品牌页且开启了大盘 CPM / CTR 阈值，整体指标也同步校验提醒
+    if (scene.isBrand && brandOverview && (brandOverview.cpm > 0 || brandOverview.ctr > 0)) {
+      const brandOverallHits = checkAndAlertBrandEfficiency(
+        `brand_overall:${scene.type}`,
+        `${scene.label || "品牌投放"}大盘`,
+        {
+          cpm: brandOverview.cpm > 0 ? brandOverview.cpm : null,
+          ctr: brandOverview.ctr > 0 ? brandOverview.ctr : null,
+          cost: brandOverview.cost,
+          impressions: brandOverview.impressions,
+        },
+        brandOverview.cost !== null ? [`整体消耗：${formatCostDisplay(brandOverview.cost)}`] : [],
+        batchQueue
+      );
+      if (brandOverallHits.length > 0 && singleStatus === "ok") {
+        singleStatus = "high";
       }
     }
 
@@ -4485,9 +5108,11 @@
 
     // 记录最新快照并检查是否到达「定时投流总结报告」周期（默认每 30 分钟一次，免疫后台标签节流）
     healthState.latestEvalSnapshot = {
+      scene,
+      brandOverview,
       overallRoi: singleNumericVal,
       overallRoiLabel: singleLabelText,
-      overallCost: foundOverallCost ? foundOverallCost.value : null,
+      overallCost: foundOverallCost ? foundOverallCost.value : brandOverview?.cost ?? null,
       overallCostLabel: foundOverallCost ? foundOverallCost.label : "整体消耗",
       filteredRows: latestFilteredRows,
       abnormalItems,
@@ -4507,8 +5132,14 @@
           : null;
     const curRoiSource = singleNumericVal !== null ? "overall" : isWeightedFallback ? "weighted" : "simple_avg";
     const curDisplayRoi = singleNumericVal !== null ? singleNumericVal : avgRoiCur;
-    const curEffCost = foundOverallCost ? foundOverallCost.value : totalRowCostCur > 0 ? totalRowCostCur : null;
-    const hasValidDataForSummary = singleValid || tableValid;
+    const curEffCost = foundOverallCost
+      ? foundOverallCost.value
+      : brandOverview?.cost !== null && brandOverview?.cost !== undefined
+        ? brandOverview.cost
+        : totalRowCostCur > 0
+          ? totalRowCostCur
+          : null;
+    const hasValidDataForSummary = singleValid || tableValid || Boolean(scene.isBrand && brandOverview && (brandOverview.cost !== null || brandOverview.impressions !== null));
     if (hasValidDataForSummary) {
       const nowSum = Date.now();
       recordTrendSample(curDisplayRoi, curEffCost, latestFilteredRows, curRoiSource);
@@ -4532,15 +5163,18 @@
     }
     updateSummaryNextHint();
 
-    // 更新日常盯盘 3 格核心数据看板（整体 ROI / 消耗+余额 / 在投巡检）
+    // 更新日常盯盘 4 格核心数据看板（整体 ROI/品牌CPM · 消耗 · 余额 · 在投巡检）
     updateDashboardKpiCards({
+      scene,
+      brandOverview,
       displayRoi: curDisplayRoi,
       roiSource: curRoiSource,
       roiLabel: singleNumericVal !== null ? singleLabelText : isWeightedFallback ? "本页加权ROI" : "本页均ROI",
       roiStatus: singleStatus !== "idle" ? singleStatus : tableStatus,
       effectiveCost: curEffCost,
-      costLabel: foundOverallCost ? foundOverallCost.label || "整体消耗" : "本页在投消耗",
+      costLabel: foundOverallCost ? foundOverallCost.label || "整体消耗" : scene.isBrand ? "品牌消耗" : "本页在投消耗",
       accountBalance: currentBalance,
+      balanceLabel: currentBalanceLabel,
       isBalanceLow,
       filteredRows: latestFilteredRows,
       abnormalItems,
@@ -4548,19 +5182,28 @@
 
     // 页面健康与断流监测
     const pageTimeTag = findPageUpdateTimeText();
-    const hasValidData = singleValid || tableValid;
-    const fingerprint = [singleFp, tableFp, pageTimeTag].filter(Boolean).join("#");
+    const hasValidData = hasValidDataForSummary;
+    const brandFp = brandOverview ? `B:${brandOverview.cost ?? ""}:${brandOverview.impressions ?? ""}:${brandOverview.clicks ?? ""}` : "";
+    const fingerprint = [singleFp, tableFp, brandFp, pageTimeTag].filter(Boolean).join("#");
     const anomalies = detectPageAnomalies(hasValidData, fingerprint);
     const anomalyLevel = anomalies.length > 0 ? anomalies[0].level : "idle";
 
-    const limitHint = `区间[${config.lowerLimit || "-∞"}, ${config.upperLimit || "+∞"}]`;
+    const limitHint = scene.isContract
+      ? `品牌合约${config.cpmUpperLimit ? ` · CPM≤¥${config.cpmUpperLimit}` : ""}${config.ctrLowerLimit ? ` · CTR≥${config.ctrLowerLimit}%` : ""}`
+      : `区间[${config.lowerLimit || "-∞"}, ${config.upperLimit || "+∞"}]`;
     if (config.mode === "both") {
       // 当页面没有顶部整体 ROI 卡片（或当前为空）但计划列表正常时，使用消耗加权 ROI 兜底展示，避免误报「整体 无数字」
       const fallbackSingleActive = !singleValid && tableValid && avgRoiCur !== null;
       const effectiveSingleStatus = fallbackSingleActive ? "ok" : singleStatus;
-      const effectiveSingleTitle = fallbackSingleActive
+      let effectiveSingleTitle = fallbackSingleActive
         ? `${isWeightedFallback ? "加权ROI" : "均ROI"} ${avgRoiCur}`
         : `整体 ${singleValueText}`;
+      if (scene.isBrand && !singleValid && !fallbackSingleActive) {
+        effectiveSingleTitle =
+          brandOverview?.cpm !== null && brandOverview?.cpm !== undefined
+            ? `${scene.label || "品牌"} CPM ¥${brandOverview.cpm.toFixed(1)}`
+            : `${scene.label || "品牌投放"}`;
+      }
       const combinedStatus = mergeStatus(
         mergeStatus(mergeStatus(effectiveSingleStatus, tableStatus), overallCostStatusLevel),
         anomalyLevel
@@ -4578,6 +5221,8 @@
   }
 
   function updateDashboardKpiCards({
+    scene,
+    brandOverview,
     displayRoi,
     roiSource,
     roiLabel,
@@ -4585,6 +5230,7 @@
     effectiveCost,
     costLabel,
     accountBalance,
+    balanceLabel,
     isBalanceLow,
     filteredRows,
     abnormalItems,
@@ -4600,30 +5246,41 @@
       (healthState.lastSummarySnapshot?.roiSource === roiSource ? healthState.lastSummarySnapshot : null);
     const costBaseSample = healthState.trendSamples?.[0] || healthState.lastSummarySnapshot || null;
 
-    // 1. 整体 ROI（官方全账户大盘优先；无大盘卡时明确标为「仅当前页加权」）
-    $("dashRoiLabel").textContent = (roiLabel || "整体 ROI").slice(0, 10);
-    roiValEl.textContent = displayRoi !== null && displayRoi !== undefined ? String(displayRoi) : "--";
-    let roiCls = "";
-    if (displayRoi !== null && displayRoi !== undefined) {
-      if (lower !== null && Number.isFinite(lower) && displayRoi < lower) roiCls = " low";
-      else if (upper !== null && Number.isFinite(upper) && displayRoi > upper) roiCls = " high";
-      else roiCls = " ok";
-    }
-    roiValEl.className = `kpi-value${roiCls}`;
-    if (sameSourceSample && sameSourceSample.displayRoi !== null && sameSourceSample.displayRoi !== undefined && displayRoi !== null) {
-      const diff = Math.round((displayRoi - sameSourceSample.displayRoi) * 100) / 100;
-      $("dashRoiDelta").textContent = diff > 0 ? `▲+${diff}` : diff < 0 ? `▼${diff}` : "持平";
-      $("dashRoiDelta").style.color = diff > 0 ? "#4ade80" : diff < 0 ? "#f87171" : "#94a3b8";
+    // 1. 整体 ROI（品牌合约或无 ROI 的品牌页自动切换展示「品牌 CPM」，不留空 "--"）
+    if (scene?.isBrand && (displayRoi === null || displayRoi === undefined) && brandOverview) {
+      $("dashRoiLabel").textContent = "品牌 CPM";
+      const cpm = brandOverview.cpm;
+      roiValEl.textContent = cpm !== null && cpm !== undefined ? `¥${cpm.toFixed(2)}` : "--";
+      const cpmLim = config.cpmUpperLimit !== "" && Number(config.cpmUpperLimit) > 0 ? Number(config.cpmUpperLimit) : null;
+      roiValEl.className = `kpi-value${cpm !== null && cpmLim !== null && cpm > cpmLim ? " low" : cpm !== null ? " ok" : ""}`;
+      $("dashRoiDelta").textContent = brandOverview.ctr !== null ? `CTR ${brandOverview.ctr.toFixed(2)}%` : "";
+      $("dashRoiDelta").style.color = "#38bdf8";
+      $("dashRoiSub").textContent = `${scene.label || "品牌投放"} · ${cpmLim ? `CPM上限 ¥${cpmLim}` : "可设CPM/CTR阈值"}`;
     } else {
-      $("dashRoiDelta").textContent = "";
+      $("dashRoiLabel").textContent = (roiLabel || "整体 ROI").slice(0, 10);
+      roiValEl.textContent = displayRoi !== null && displayRoi !== undefined ? String(displayRoi) : "--";
+      let roiCls = "";
+      if (displayRoi !== null && displayRoi !== undefined) {
+        if (lower !== null && Number.isFinite(lower) && displayRoi < lower) roiCls = " low";
+        else if (upper !== null && Number.isFinite(upper) && displayRoi > upper) roiCls = " high";
+        else roiCls = " ok";
+      }
+      roiValEl.className = `kpi-value${roiCls}`;
+      if (sameSourceSample && sameSourceSample.displayRoi !== null && sameSourceSample.displayRoi !== undefined && displayRoi !== null) {
+        const diff = Math.round((displayRoi - sameSourceSample.displayRoi) * 100) / 100;
+        $("dashRoiDelta").textContent = diff > 0 ? `▲+${diff}` : diff < 0 ? `▼${diff}` : "持平";
+        $("dashRoiDelta").style.color = diff > 0 ? "#4ade80" : diff < 0 ? "#f87171" : "#94a3b8";
+      } else {
+        $("dashRoiDelta").textContent = "";
+      }
+      const roiSourceHint =
+        roiSource === "overall"
+          ? "官方全量"
+          : roiSource === "weighted"
+            ? `仅本页${(filteredRows || []).length}条`
+            : "仅本页均值";
+      $("dashRoiSub").textContent = `区间 [${config.lowerLimit || "-∞"} ~ ${config.upperLimit || "+∞"}] · ${roiSourceHint}`;
     }
-    const roiSourceHint =
-      roiSource === "overall"
-        ? "官方全量"
-        : roiSource === "weighted"
-          ? `仅本页${(filteredRows || []).length}条`
-          : "仅本页均值";
-    $("dashRoiSub").textContent = `区间 [${config.lowerLimit || "-∞"} ~ ${config.upperLimit || "+∞"}] · ${roiSourceHint}`;
 
     // 2. 当前消耗
     $("dashCostLabel").textContent = (costLabel || "当前消耗").slice(0, 10);
@@ -4635,15 +5292,18 @@
     } else {
       $("dashCostDelta").textContent = "";
     }
-    const validRoiRows = (filteredRows || []).filter((r) => r.roi !== null);
     const costSubEl = $("dashCostSub");
     costSubEl.textContent =
-      validRoiRows.length > 0
+      (filteredRows || []).length > 0
         ? `本页在投 ${filteredRows.length} 条 · 门槛 ≥¥${Number(config.minCost || 0)}`
-        : "等待读取消耗数据";
+        : scene?.isBrand && brandOverview?.impressions !== null
+          ? `展示 ${formatCompactCount(brandOverview.impressions)} · 点击 ${formatCompactCount(brandOverview.clicks)}`
+          : "等待读取消耗数据";
     costSubEl.className = "kpi-sub";
 
     // 3. 账户可用余额（独立大盘卡，低于预警线红字提醒充值）
+    const balLabelEl = $("dashBalanceLabel");
+    if (balLabelEl && balanceLabel) balLabelEl.textContent = balanceLabel.slice(0, 8);
     const balValEl = $("dashBalanceVal");
     const balTagEl = $("dashBalanceTag");
     const balSubEl = $("dashBalanceSub");
@@ -4677,12 +5337,15 @@
     const highCnt = items.filter((i) => i.direction === "high").length;
     const costCnt = items.filter((i) => i.direction === "cost_warn" || i.direction === "cost_hit").length;
     const expCnt = items.filter((i) => i.direction === "expired").length;
-    const riskCnt = lowCnt + costCnt;
-    $("dashPlanCount").textContent = `${(filteredRows || []).length} 条在投`;
+    const brandCnt = items.filter((i) => i.direction === "cpm_high" || i.direction === "ctr_low").length;
+    const riskCnt = lowCnt + costCnt + brandCnt;
+    $("dashPlanCount").textContent = `${(filteredRows || []).length} ${scene?.isContract ? "条预定单" : "条在投"}`;
     $("dashPlanCount").className = `kpi-value${riskCnt > 0 ? " low" : highCnt > 0 ? " high" : " ok"}`;
     $("dashHealthTag").textContent = riskCnt > 0 ? `${riskCnt}项风险` : "运行健康";
     $("dashHealthTag").style.color = riskCnt > 0 ? "#f87171" : "#4ade80";
-    $("dashPlanBreakdown").textContent = `跌破${lowCnt} · 预算${costCnt} · 过保${expCnt} · 高ROI ${highCnt}`;
+    $("dashPlanBreakdown").textContent = scene?.isBrand
+      ? `跌破${lowCnt} · 预算${costCnt} · 品牌效率${brandCnt} · 高ROI ${highCnt}`
+      : `跌破${lowCnt} · 预算${costCnt} · 过保${expCnt} · 高ROI ${highCnt}`;
   }
 
   function tryClickPageRefresh() {
@@ -5310,6 +5973,7 @@
       if (filter === "high" && item.direction !== "high") return false;
       if (filter === "cost" && item.direction !== "cost_warn" && item.direction !== "cost_hit") return false;
       if (filter === "expired" && item.direction !== "expired") return false;
+      if (filter === "brand" && item.direction !== "cpm_high" && item.direction !== "ctr_low") return false;
       if (q) {
         const hay = `${item.name || ""} #${item.rowOrder || ""}`.toLowerCase();
         if (!hay.includes(q)) return false;
@@ -5319,9 +5983,11 @@
 
     filtered = [...filtered].sort((a, b) => {
       if (sortMode === "extreme") {
-        const rank = { low: 0, cost_hit: 1, cost_warn: 2, expired: 3, high: 4 };
+        const rank = { low: 0, cost_hit: 1, cpm_high: 1.5, ctr_low: 1.5, cost_warn: 2, expired: 3, high: 4 };
         if (rank[a.direction] !== rank[b.direction]) return (rank[a.direction] ?? 9) - (rank[b.direction] ?? 9);
         if (a.direction === "cost_hit" || a.direction === "cost_warn") return (b.budgetPct || 0) - (a.budgetPct || 0);
+        if (a.direction === "cpm_high") return (b.cpm || 0) - (a.cpm || 0);
+        if (a.direction === "ctr_low") return (a.ctr || 0) - (b.ctr || 0);
         if (a.direction === "expired") return (a.rowOrder || 0) - (b.rowOrder || 0);
         return a.direction === "low" ? a.roi - b.roi : b.roi - a.roi;
       }
@@ -5373,6 +6039,7 @@
     const highCount = totalItems.filter((i) => i.direction === "high").length;
     const costCount = totalItems.filter((i) => i.direction === "cost_warn" || i.direction === "cost_hit").length;
     const expiredCount = totalItems.filter((i) => i.direction === "expired").length;
+    const brandCount = totalItems.filter((i) => i.direction === "cpm_high" || i.direction === "ctr_low").length;
     titleEl.textContent = `异常/重点计划明细（共 ${totalItems.length} 条）`;
 
     const filter = config.abnormalFilter || "all";
@@ -5381,6 +6048,12 @@
     $("filterHighPill").textContent = `突破 ${highCount}`;
     $("filterCostPill").textContent = `预算不足 ${costCount}`;
     $("filterExpiredPill").textContent = `过保 ${expiredCount}`;
+    const brandPill = $("filterBrandPill");
+    if (brandPill) {
+      brandPill.style.display = brandCount > 0 || detectPageScene().isBrand ? "inline-block" : "none";
+      brandPill.textContent = `品牌效率 ${brandCount}`;
+      brandPill.classList.toggle("active", filter === "brand");
+    }
     $("filterAllPill").classList.toggle("active", filter === "all");
     $("filterLowPill").classList.toggle("active", filter === "low");
     $("filterHighPill").classList.toggle("active", filter === "high");
@@ -5393,7 +6066,7 @@
     // 用紧凑签名避免无变化时反复重绘导致滚动条跳回顶部
     const searchSig = normalizeText(healthState.abnormalSearchQuery || "").toLowerCase();
     const renderSig = `${filter}|${sortMode}|${searchSig}|` + latestAbnormalItems
-      .map((i) => `${i.id}:${i.rowOrder}:${i.direction}:${i.guaranteeState ?? ""}:${i.roi ?? ""}:${i.cost ?? ""}:${i.budgetPct ? i.budgetPct.toFixed(1) : ""}`)
+      .map((i) => `${i.id}:${i.rowOrder}:${i.direction}:${i.guaranteeState ?? ""}:${i.roi ?? ""}:${i.cpm ?? ""}:${i.ctr ?? ""}:${i.cost ?? ""}:${i.budgetPct ? i.budgetPct.toFixed(1) : ""}`)
       .join("|");
     if (list.dataset.sig !== renderSig) {
       list.dataset.sig = renderSig;
@@ -5405,6 +6078,8 @@
             const isActive = item.id === activeAbnormalId ? " active" : "";
             const isCost = item.direction === "cost_warn" || item.direction === "cost_hit";
             const isExpired = item.direction === "expired";
+            const isCpm = item.direction === "cpm_high";
+            const isCtr = item.direction === "ctr_low";
             let metaText = "";
             let pillText = "";
             if (isCost) {
@@ -5417,6 +6092,16 @@
               const costStr = item.cost !== null ? ` · 消耗 ${formatCostDisplay(item.cost)}` : "";
               metaText = `已过保障期(灰保) · ${roiStr}${costStr}`;
               pillText = "⚠️已过保";
+            } else if (isCpm) {
+              const costStr = item.cost !== null ? ` · 消耗 ${formatCostDisplay(item.cost)}` : "";
+              const impStr = item.impressions !== null ? ` · 展示 ${formatCompactCount(item.impressions)}` : "";
+              metaText = `千次展现 CPM ¥${item.cpm} (>¥${item.threshold})${costStr}${impStr}`;
+              pillText = "📈CPM偏高";
+            } else if (isCtr) {
+              const costStr = item.cost !== null ? ` · 消耗 ${formatCostDisplay(item.cost)}` : "";
+              const impStr = item.impressions !== null ? ` · 展示 ${formatCompactCount(item.impressions)}` : "";
+              metaText = `点击率 CTR ${item.ctr}% (<${item.threshold}%)${costStr}${impStr}`;
+              pillText = "📉CTR偏低";
             } else {
               const isLow = item.direction === "low";
               const limitStr = isLow ? `<${item.threshold}` : `>${item.threshold}`;
@@ -5934,6 +6619,8 @@
     $("minCost").value = config.minCost;
     $("lowerLimit").value = config.lowerLimit;
     $("upperLimit").value = config.upperLimit;
+    if ($("cpmUpperLimit")) $("cpmUpperLimit").value = config.cpmUpperLimit ?? "";
+    if ($("ctrLowerLimit")) $("ctrLowerLimit").value = config.ctrLowerLimit ?? "";
     $("costAlertEnabled").checked = config.costAlertEnabled !== false;
     $("balanceAlertEnabled").checked = config.balanceAlertEnabled !== false;
     $("markExpiredGuarantee").checked = config.markExpiredGuarantee !== false;
@@ -5964,6 +6651,16 @@
     syncLandscapeMode();
     syncCollapsedSections();
     switchMode(config.mode, false);
+    const initScene = detectPageScene();
+    const initBadge = $("brandSceneBadge");
+    if (initBadge) {
+      if (initScene.isBrand) {
+        initBadge.textContent = initScene.label || "品牌投放";
+        initBadge.style.display = "inline-block";
+      } else {
+        initBadge.style.display = "none";
+      }
+    }
     updateSummaryNextHint();
     syncMonitorButton();
   }
@@ -6039,11 +6736,14 @@
       } else {
         const activeBinding = getActivePageBinding();
         const existingEl = activeBinding.selector ? document.querySelector(activeBinding.selector) : null;
+        const curScene = detectPageScene();
         if ((config.mode === "single" || config.mode === "both") && !existingEl) {
           const found = autoFindRoiElement();
           if (found) {
             setActivePageBinding(found.selector, found.label);
             showToast(`已自动识别「${found.label}」(${found.value}) 并开始监控`, 3500);
+          } else if (curScene.isBrand) {
+            showToast(`已识别为「${curScene.label || "品牌投放"}」，自动监控消耗 / 余额 / CPM / CTR${curScene.isContract ? "" : " / ROI"}`, 4000);
           } else if (config.mode === "single") {
             showToast("请先点选页面上的 ROI 数字，或切到“整体+多计划”模式", 4000);
             return;
@@ -6278,6 +6978,8 @@
       "minCost",
       "lowerLimit",
       "upperLimit",
+      "cpmUpperLimit",
+      "ctrLowerLimit",
       "budgetWarnPercent",
       "balanceWarnThreshold",
       "overallCostLimit",
@@ -6684,12 +7386,9 @@
 
     isConfigHydrated = true;
 
-    // 自动升级旧默认列关键词（覆盖乘方/调控任务表）
+    // 自动升级旧默认列关键词（覆盖乘方/调控任务表/品牌竞价/品牌合约）
     let migrated = false;
-    if (
-      config.roiHeaderKeyword === PREV_DEFAULT_ROI_KEYWORD ||
-      config.roiHeaderKeyword === "综合营销ROI,整体支付ROI,直接支付ROI,支付ROI,ROI"
-    ) {
+    if (PREV_DEFAULT_ROI_KEYWORDS.includes(config.roiHeaderKeyword)) {
       config.roiHeaderKeyword = DEFAULT_CONFIG.roiHeaderKeyword;
       migrated = true;
     }
