@@ -1032,7 +1032,7 @@
         <div class="title">
           <span class="dot" id="headerDot"></span>
           <span>Kamisama - 全链路千川</span>
-          <span class="version-tag">v1.3.5</span>
+          <span class="version-tag">v1.4.0</span>
           <span class="brand-scene-badge" id="brandSceneBadge" style="display:none;">品牌投放</span>
         </div>
         <div class="header-actions">
@@ -5202,6 +5202,26 @@
       filteredRows: latestFilteredRows,
       abnormalItems,
     });
+
+    // 向抖店/百应直播中控助手同步千川核心战报（跨标签页轻量联动，节流 5 秒）
+    if (isExtensionAlive() && (!healthState._lastBridgePushAt || Date.now() - healthState._lastBridgePushAt >= 5000)) {
+      healthState._lastBridgePushAt = Date.now();
+      try {
+        chrome.storage.local.set({
+          qc_live_bridge_status_v1: {
+            roi: curDisplayRoi,
+            cost: curEffCost,
+            balance: currentBalance,
+            isBalanceLow: Boolean(isBalanceLow),
+            abnormalCount: abnormalItems.length,
+            scene: scene.label || "千川投流",
+            updatedAt: Date.now(),
+          },
+        });
+      } catch {
+        // ignore
+      }
+    }
 
     // 页面健康与断流监测
     const pageTimeTag = findPageUpdateTimeText();

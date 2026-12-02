@@ -5,12 +5,26 @@ chrome.action.onClicked.addListener(async (tab) => {
   try {
     await chrome.tabs.sendMessage(tab.id, { type: "TOGGLE_PANEL" });
   } catch (err) {
-    // 当前页面未自动注入时（例如其他自研后台或本地测试页），动态注入 content.js 并展开面板
+    // 当前页面未自动注入时，按站点动态注入对应面板（抖店/百应中控台 vs 千川/通用网页）
     try {
-      await chrome.scripting.executeScript({
-        target: { tabId: tab.id },
-        files: ["content.js"],
-      });
+      const tabUrl = String(tab.url || "");
+      const isLiveControlHost = /^https:\/\/(fxg|buyin)\.jinritemai\.com\//i.test(tabUrl);
+      if (isLiveControlHost) {
+        await chrome.scripting.executeScript({
+          target: { tabId: tab.id },
+          files: ["live-bridge.js"],
+          world: "MAIN",
+        });
+        await chrome.scripting.executeScript({
+          target: { tabId: tab.id },
+          files: ["live-control.js"],
+        });
+      } else {
+        await chrome.scripting.executeScript({
+          target: { tabId: tab.id },
+          files: ["content.js"],
+        });
+      }
       setTimeout(() => {
         chrome.tabs.sendMessage(tab.id, { type: "OPEN_PANEL" }).catch(() => {});
       }, 150);
@@ -38,6 +52,12 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       .catch((error) => sendResponse({ ok: false, error: String(error) }));
     return true;
   }
+  if (message?.type === "GENERATE_LIVE_AI_REPLY") {
+    handleGenerateLiveAiReply(message.payload)
+      .then((data) => sendResponse({ ok: true, ...data }))
+      .catch((error) => sendResponse({ ok: false, error: String(error) }));
+    return true;
+  }
   if (message?.type === "CHECK_EXTENSION_UPDATE") {
     handleCheckExtensionUpdate()
       .then((data) => sendResponse({ ok: true, ...data }))
@@ -58,7 +78,7 @@ function compareSemver(a, b) {
 }
 
 async function handleCheckExtensionUpdate() {
-  const currentVersion = chrome.runtime.getManifest()?.version || "1.3.5";
+  const currentVersion = chrome.runtime.getManifest()?.version || "1.4.0";
   const pageUrl = "https://www.kamisama.si";
   const ts = Date.now();
   let latestVersion = "";
@@ -434,5 +454,66 @@ async function handleGenerateAiSummary(payload) {
     };
   } finally {
     clearTimeout(timeoutId);
+  }
+}
+
+// ---------- 直播中控台 AI 自动回评（直接复用千川插件已配置的 AI Key / 厂商 / 模型） ----------
+async function handleGenerateLiveAiReply(payload) {
+  const { nickname = "观众", content = "", systemPrompt = "" } = payload || {};
+  const stored = await chrome.storage.local.get(["qc_roi_monitor_channels_v1"]);
+  const saved = stored?.qc_roi_monitor_channels_v1 || {};
+  const providerKey = saved.aiProvider || "doubao";
+  const preset = AI_PROVIDER_PRESETS[providerKey] || AI_PROVIDER_PRESETS.custom;
+  const apiKey = String(saved.aiApiKey || "").trim();
+  const rawEndpoint = String(saved.aiEndpoint || "").trim();
+  const otherPresetEndpoints = Object.entries(AI_PROVIDER_PRESETS)
+    .filter(([k, v]) => k !== providerKey && v.endpoint)
+    .map(([, v]) => v.endpoint);
+  const endpoint =
+    providerKey !== "custom" && (!rawEndpoint || otherPresetEndpoints.includes(rawEndpoint))
+      ? preset.endpoint
+      : rawEndpoint || preset.endpoint || "";
+  const model = String(saved.aiModel || preset.defaultModel || "").trim();
+
+  if (!apiKey) throw new Error("未配置 AI Key（请先在千川面板第4区填写）");
+  if (!endpoint || !model) throw new Error("AI 接口或模型未完整配置");
+
+  const finalPrompt =
+    String(systemPrompt || "").trim() ||
+    "你是热情专业的抖音直播间助播，请针对观众评论给出简短自然、口语化的中文回复，严格不超过40字，禁用极限违禁词，不用Markdown。";
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 12000);
+  try {
+    const resp = await fetch(endpoint, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify({
+        model,
+        temperature: 0.4,
+        max_tokens: 120,
+        messages: [
+          { role: "system", content: finalPrompt },
+          { role: "user", content: JSON.stringify({ nickname, content }) },
+        ],
+      }),
+      signal: controller.signal,
+    });
+    const data = await safeJson(resp);
+    if (!resp.ok) {
+      throw new Error(data?.error?.message || data?.message || `HTTP ${resp.status}`);
+    }
+    const text = String(data?.choices?.[0]?.message?.content || "")
+      .replace(/[\r\n]+/g, " ")
+      .replace(/[*#`]/g, "")
+      .trim()
+      .slice(0, 48);
+    if (!text) throw new Error("AI 返回空回复");
+    return { text, providerName: preset.name, model };
+  } finally {
+    clearTimeout(timer);
   }
 }
